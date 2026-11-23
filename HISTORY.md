@@ -3,6 +3,14 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-11-23: verification workflow audit
+
+- Checked simulator and verification paths against upstream documentation,
+  including Veryl's native simulator, CIRCT Arcilator and XLS proc tests.
+- Linked first-discovery examples to the actual checks in BUGS.md. Separated
+  local iteration costs from cross-tool performance claims and documented
+  that the B-0041 regression runs through `make riscv-tests`.
+
 ## 2026-11-17: defect ledger audit for the RTL study-group LT
 
 - Drafted 12 English Marp slides for RTL Meetup (19) on 2026-11-21,
