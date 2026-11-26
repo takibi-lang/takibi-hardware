@@ -75,9 +75,13 @@ Kept building and tested by `make`, no longer the focus:
 
 ## Talks
 
-[RTL Meetup (19), 2026-11-21](docs/talks/2026-11-21-rtl-meetup-19/slides.md)
-introduces the verification stages and defect ledger. With Marp CLI and
-Chromium installed, run `make -C docs/talks/2026-11-21-rtl-meetup-19 html`
+- [RTL Meetup (19), 2026-11-21](docs/talks/2026-11-21-rtl-meetup-19/slides.md)
+  introduces the verification stages and defect ledger.
+- [Homebrew CPU Meetup (8), 2026-11-28](docs/talks/2026-11-28-make-cpu-8/slides.md)
+  is a five-minute introduction to Hardcaml in utop: build, simulate and
+  inspect a 5-bit counter in the OCaml REPL.
+
+With Marp CLI and Chromium installed, run `make -C <talk directory> html`
 or `pdf` to render the slides; `make show` in that directory opens the
 presentation with a five-minute pace timer.
 

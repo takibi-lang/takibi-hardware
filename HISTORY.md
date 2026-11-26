@@ -3,6 +3,20 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-11-26: readable shell substitutions in the Takibi slide theme
+
+- Fixed `docs/talks/theme/takibi.css`: highlight.js marks a command
+  substitution inside a double-quoted shell string as `hljs-subst`, and
+  the imported Marp default theme colored it #1f2328 for a light
+  background. On the Takibi code background (#111936) that was a 1.09:1
+  contrast ratio, so `$(opam env ...)` disappeared. The theme now uses
+  the amber literal color #ffc16c (10.77:1).
+- Rebuilt the 2026-11-28 deck and rendered all 9 slides to PNG with
+  Marp; the quoted `eval` line is readable again.
+- Translated the 2026-11-28 deck to English and replaced the Unicode
+  waveterm drawing with an ASCII redrawing, following the repository's
+  ASCII-only policy.
+
 ## 2026-11-23: verification workflow audit
 
 - Checked simulator and verification paths against upstream documentation,
