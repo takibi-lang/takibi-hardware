@@ -49,6 +49,9 @@ BOOT=sw/soc_test/memtest.bin BUILD=build-memtest prog` (SDRAM and flash
 test from the boot ROM). First session with a board:
 [docs/BRINGUP_I9.md](docs/BRINGUP_I9.md).
 
+The UART verification pilots and the cache coverage counters are described
+in [the verification workflow](docs/WORKFLOW.md#verification-pilots-35).
+
 ## Projects
 
 | Directory | Description | Stages |

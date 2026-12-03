@@ -149,6 +149,22 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0054: EQY split correlated UART outputs into independent partitions
+
+- Date: 2026-12-03
+- Project: formal (UART equivalence, #35)
+- Found at: S0f (UART RTL vs. Yosys netlist); Catchable at: S0f
+- Class: testbench
+- Symptom: EQY proved ready equivalent but reported a counterexample for tx
+  on the unchanged transmitter.
+- Cause: the common idle condition drives both outputs. Proving tx separately
+  allowed the equivalence checker to abstract ready independently of the
+  internal transmitter state that determines tx.
+- Fix: hide internal names and group tx and ready in the same partition.
+  Start both implementations with the same synchronous clear edge.
+- Regression: make -C formal eqy-uart proves the unchanged netlist and
+  requires a counterexample for a different baud divisor.
+
 ### B-0051: the i9 MCU pipeline fell below 40 MHz after unrelated changes
 
 - Date: 2026-11-06

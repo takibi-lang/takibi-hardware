@@ -1,0 +1,3 @@
+(executable
+ (name uart_tx_verilog)
+ (libraries hardcaml uart))

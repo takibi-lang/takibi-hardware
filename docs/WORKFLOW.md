@@ -82,7 +82,7 @@ for the checks each aggregate target invokes.
 | Stage | What | Command | Runs |
 |-------|------|---------|------|
 | S0 | OCaml type check, HardCaml elaboration checks; SAT equivalence proofs (`Hardcaml_verify.Sec` + z3) | `dune build`, `make test` | default gate |
-| S0f | Formal proofs of temporal properties with SymbiYosys (sby: BMC, k-induction, cover) on the generated Verilog; properties in hand-written SystemVerilog next to the .sby files (formal/) | `make formal` | default gate |
+| S0f | Formal proofs of temporal properties with SymbiYosys (sby: BMC, k-induction, cover) on the generated Verilog; properties in hand-written SystemVerilog next to the .sby files (formal/) | `make formal` | default gate and CI |
 | S1 | Cyclesim expect tests; OCaml golden model | `make test` | default gate |
 | S1 | existing RISC-V instruction tests with self-checks and core lockstep | `make riscv-tests` | in CI |
 | S1 | also: riscv-arch-test RV32I (independent reference signatures) on the plain and the i9 core, lockstep; Cyclesim like the rest of S1, but a separate command because it fetches the tests | `make arch-test` | in CI |
@@ -100,6 +100,23 @@ Two axes run in parallel from the first module:
    `rv32_model` instruction by instruction at retirement.
 2. **Physical** (S3): synthesized from day one. On a 1280-LC part, "does it
    fit" fails before "does it work". LC count and Fmax are logged per change.
+
+### Verification pilots (#35)
+
+The cache and SDRAM Cyclesim test reports coverage of full and partial
+writes crossed with hit and miss, and rereads following a conflict
+eviction. A reference tag model classifies the requests. The test checks
+its predicted read hit count against the RTL and still compares the read
+data with the reference memory.
+
+- `make -C formal eqy-uart` proves the generated UART transmitter
+  equivalent to a generic Yosys netlist after one synchronous reset edge.
+  Both outputs are proved together and subsequent inputs are unconstrained.
+  A different baud divisor must produce a counterexample.
+- `make -C formal sva-uart` checks the transmitter's idle level and frame
+  timing in Verilator. It checks start and stop bits, the busy interval,
+  and return to idle. Suppressing the start bit must fail the frame
+  assertion. The shared OCaml UART bench checks the transmitted bytes.
 
 ### What each stage cannot see
 

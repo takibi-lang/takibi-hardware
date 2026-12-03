@@ -1,0 +1,18 @@
+[gold]
+read_verilog build/uart_tx.v uart_tx_eqy_top.v
+prep -top uart_tx_eqy_top -flatten
+rename -hide
+
+[gate]
+read_verilog build/uart_tx_synth.v uart_tx_eqy_top.v
+prep -top uart_tx_eqy_top -flatten
+rename -hide
+
+# Keep correlated outputs together: idle drives both ready and tx.
+[collect uart_tx_eqy_top]
+group tx ready
+
+[strategy pdr]
+use sby
+engine abc pdr
+depth 48

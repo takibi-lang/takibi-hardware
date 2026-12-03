@@ -113,7 +113,7 @@ names:
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p names || exit 1; done
 	@$(MAKE) --no-print-directory -C designs/soc_i9 names
 
-ci: langcheck selftest test arch-test riscv-tests linux-model board-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names icebram-check ecpbram-check
+ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names icebram-check ecpbram-check
 
 soc-i9:
 	$(MAKE) -C designs/soc_i9

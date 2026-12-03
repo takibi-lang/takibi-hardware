@@ -33,6 +33,8 @@ end
 module Sim = Cyclesim.With_interface (Io) (Out)
 
 let config = Ctrl.Config.create ~clock_mhz:50 ()
+let cache_bytes = 1024
+let line_bytes = 32
 
 let create (x : _ Io.t) =
   let scope = Scope.create ~flatten_design:true () in
@@ -54,7 +56,7 @@ let create (x : _ Io.t) =
   in
   let cache =
     Soc.Cache.create
-      ~size:1024
+      ~size:cache_bytes
       scope
       { Soc.Cache.I.clock = x.clock
       ; clear = x.clear
@@ -83,6 +85,12 @@ let%expect_test "cache + SDRAM controller + SDRAM model, random traffic" =
   let rng = Random.State.make [| 5 |] in
   let reference = Hashtbl.create (module Int) in
   let errors = ref 0 in
+  (* Model tags independently of the RTL. Reads allocate and writes do not. *)
+  let tags = Array.create ~len:(cache_bytes / line_bytes) None in
+  let previously_read = Hash_set.create (module Int) in
+  let writes = Array.create ~len:4 0 in
+  let conflict_rereads = ref 0 in
+  let expected_hits = ref 0 in
   i.clear := Bits.vdd;
   Cyclesim.cycle sim;
   i.clear := Bits.gnd;
@@ -111,11 +119,20 @@ let%expect_test "cache + SDRAM controller + SDRAM model, random traffic" =
     region + (4 * Random.State.int rng 64)
   in
   let operations = 5000 in
-  for _ = 1 to operations do
-    let a = addr () in
-    let write = Random.State.int rng 3 = 0 in
-    let wdata = Random.State.bits rng in
-    let wmask = if Random.State.bool rng then 0xf else 1 + Random.State.int rng 15 in
+  let access ~write ~wdata ~wmask a =
+    let line = a / line_bytes in
+    let index = line % Array.length tags in
+    let hit = Option.value_map tags.(index) ~default:false ~f:(Int.equal line) in
+    if write
+    then (
+      let mask_bin = if wmask = 0xf then 0 else 2 in
+      let bin = mask_bin + (if hit then 0 else 1) in
+      writes.(bin) <- writes.(bin) + 1)
+    else (
+      if hit then Int.incr expected_hits;
+      if (not hit) && Hash_set.mem previously_read line then Int.incr conflict_rereads;
+      Hash_set.add previously_read line;
+      tags.(index) <- Some line);
     i.read := Bits.of_bool (not write);
     i.write := Bits.of_bool write;
     i.addr := Bits.of_int ~width:23 a;
@@ -142,6 +159,13 @@ let%expect_test "cache + SDRAM controller + SDRAM model, random traffic" =
       then (
         Int.incr errors;
         if !errors <= 3 then printf "read 0x%06x: got %08x expected %08x\n" a !got old))
+  in
+  for _ = 1 to operations do
+    let a = addr () in
+    let write = Random.State.int rng 3 = 0 in
+    let wdata = Random.State.bits rng in
+    let wmask = if Random.State.bool rng then 0xf else 1 + Random.State.int rng 15 in
+    access ~write ~wdata ~wmask a
   done;
   let hits = Bits.to_int !(o.cache.hits)
   and misses = Bits.to_int !(o.cache.misses) in
@@ -152,5 +176,17 @@ let%expect_test "cache + SDRAM controller + SDRAM model, random traffic" =
     hits
     misses
     (List.length model.violations);
-  [%expect {| 5000 operations, 0 errors, 773 hits, 2561 misses, SDRAM violations: 0 |}]
+  assert (hits = !expected_hits && hits + misses + Array.sum (module Int) writes ~f:Fn.id = operations);
+  printf
+    "writes (hit/miss): full %d/%d, partial %d/%d\n"
+    writes.(0)
+    writes.(1)
+    writes.(2)
+    writes.(3);
+  printf "conflict rereads: %d\n" !conflict_rereads;
+  [%expect {|
+    5000 operations, 0 errors, 773 hits, 2561 misses, SDRAM violations: 0
+    writes (hit/miss): full 230/654, partial 201/581
+    conflict rereads: 2529
+    |}]
 ;;

@@ -3,6 +3,20 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-03: OSS verification pilots (#35)
+
+- Seed 5 exercised all four cache write bins in 5,000 transactions.
+  Full writes hit/missed 230/654 times, partial writes 201/581 times,
+  and reads revisited conflict-evicted lines 2,529 times. The full SoC
+  unit-test directory took about 2.5 s on a warm build.
+- EQY proved the UART RTL equivalent to a generic Yosys netlist after
+  synchronous reset in about one second (ABC PDR). A changed baud divisor
+  produced a counterexample. Grouping ready and tx avoided an invalid
+  partition abstraction (B-0054).
+- The Verilator UART assertions passed and rejected a suppressed start bit.
+  The existing SymbiYosys arbiter proof, cover check, and negative case
+  now run under make ci.
+
 ## 2026-11-26: readable shell substitutions in the Takibi slide theme
 
 - Fixed `docs/talks/theme/takibi.css`: highlight.js marks a command
