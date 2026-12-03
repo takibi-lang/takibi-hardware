@@ -70,12 +70,14 @@ model-busybox: images-busybox
 	cd $(ROOT) && dune build ./models/soc_model/bin/boot.exe
 	$(BOOT) $(OUT_BUSYBOX)/boot/boot.bin $(OUT_BUSYBOX)/boot/soc.dtb \
 	  $(OUT_BUSYBOX)/kernel/arch/riscv/boot/Image --prompt '# ' \
-	  --input "cat /proc/meminfo\rexit\rcat /proc/self/status\recho SHELL''READY\r" \
+	  --input "busybox\rbusybox --list\rbusybox cat /proc/meminfo\rexit\rcat /proc/self/status\recho SHELL''READY\r" \
 	  --until 'SHELLREADY' --max 200000000 > $(OUT_BUSYBOX)/model.log
+	grep -q 'multi-call binary' $(OUT_BUSYBOX)/model.log
+	grep -Eq '^ash[[:space:]]*$$' $(OUT_BUSYBOX)/model.log
 	grep -q '^MemAvailable:' $(OUT_BUSYBOX)/model.log
 	grep -Eq '^Uid:[[:space:]]+0[[:space:]]+0[[:space:]]+0[[:space:]]+0' $(OUT_BUSYBOX)/model.log
 	grep -q '^SHELLREADY' $(OUT_BUSYBOX)/model.log
 	! grep -q "can't log to" $(OUT_BUSYBOX)/model.log
-	@echo "OK: BusyBox ash reads procfs and respawns on the SoC model"
+	@echo "OK: BusyBox lists and runs applets, and ash respawns on the SoC model"
 
 .PHONY: images-busybox model-busybox

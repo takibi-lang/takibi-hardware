@@ -46,7 +46,7 @@ done
 
 cd "$out/busybox-$BUSYBOX_VERSION"
 make allnoconfig
-for option in STATIC LFS INIT FEATURE_USE_INITTAB ASH ASH_JOB_CONTROL ASH_ECHO SH_IS_ASH CAT LS MOUNT; do
+for option in BUSYBOX STATIC LFS INIT FEATURE_USE_INITTAB ASH ASH_JOB_CONTROL ASH_ECHO SH_IS_ASH CAT LS MOUNT; do
   sed -i "s/^# CONFIG_${option} is not set$/CONFIG_${option}=y/" .config
 done
 yes '' | make oldconfig || [ "${PIPESTATUS[1]}" = 0 ]

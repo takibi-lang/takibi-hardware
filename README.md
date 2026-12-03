@@ -62,7 +62,8 @@ Use `make -C sw/linux images-busybox` to build the images alone. BusyBox init
 starts a root ash login shell on ttyS0 and respawns it after `exit`. The
 initramfs supplies static console device nodes and init mounts procfs.
 The shell uses the UART directly, so the BusyBox kernel disables legacy PTYs.
-Use `cat /proc/meminfo` to inspect the memory available to the shell.
+Run `busybox` for usage, `busybox --list` for the enabled applets, or
+`busybox cat /proc/meminfo` to inspect the available memory.
 
 The UART verification pilots and the cache coverage counters are described
 in [the verification workflow](docs/WORKFLOW.md#verification-pilots-35).

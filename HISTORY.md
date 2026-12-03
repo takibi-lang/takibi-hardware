@@ -3,6 +3,14 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-03: enable BusyBox multi-call dispatch (#34)
+
+- Enabled CONFIG_BUSYBOX so the bare command prints usage and dispatches
+  applets (B-0055). The model checks the banner, --list, and
+  busybox cat /proc/meminfo before checking shell respawn.
+- The stripped binary grew by 808 bytes to 252,144 bytes. The kernel
+  image stayed at 2,334,772 bytes. Rebuilt the i9 flash image.
+
 ## 2026-12-03: OSS verification pilots (#35)
 
 - Seed 5 exercised all four cache write bins in 5,000 transactions.

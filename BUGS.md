@@ -149,6 +149,20 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0055: the minimal BusyBox image omitted the multi-call entry point
+
+- Date: 2026-12-03
+- Project: sw/linux (BusyBox console, #34)
+- Found at: S4 (maintainer's UART session); Catchable at: S1
+- Class: logic
+- Symptom: invoking busybox reported "applet not found"; named applet
+  links such as cat still worked.
+- Cause: the allnoconfig build enabled individual applets but left
+  CONFIG_BUSYBOX disabled.
+- Fix: enable CONFIG_BUSYBOX in the minimal configuration.
+- Regression: model-busybox checks the bare command banner, the applet
+  list, and the output of busybox cat /proc/meminfo.
+
 ### B-0054: EQY split correlated UART outputs into independent partitions
 
 - Date: 2026-12-03
