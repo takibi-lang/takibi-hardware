@@ -1,12 +1,12 @@
 (* Boot the Linux SoC model (issue #25):
 
-     boot.exe BOOT.bin SOC.dtb IMAGE [--max N] [--input TEXT] [--until TEXT]
+     boot.exe BOOT.bin SOC.dtb IMAGE [--max N] [--input TEXT] [--prompt TEXT] [--until TEXT]
 
    The flash image gets the DTB and the kernel Image at Soc_map's offsets;
    the boot ROM starts at 0. UART output is printed as it appears. Stops
    at an unhandled trap, after N instructions (default 2e9), or once the
    output contains TEXT (--until). --input is typed line by line: when the
-   output ends with "> " (the REPL prompt), the next line up to and
+   output ends with the prompt (default "> "), the next line up to and
    including its \r is typed, one character per 20,000 instructions. *)
 open! Base
 open Stdio
@@ -18,6 +18,7 @@ let () =
   let max = ref 2_000_000_000
   and harts = ref 1
   and input = ref ""
+  and prompt = ref "> "
   and until = ref None in
   let rec parse = function
     | "--harts" :: n :: rest ->
@@ -29,6 +30,9 @@ let () =
     | "--input" :: s :: rest ->
       input := Stdlib.Scanf.unescaped s;
       parse rest
+    | "--prompt" :: s :: rest ->
+      prompt := s;
+      parse rest
     | "--until" :: s :: rest ->
       until := Some s;
       parse rest
@@ -39,7 +43,7 @@ let () =
     match parse args with
     | [ b; d; i ] -> b, d, i
     | _ ->
-      eprintf "usage: boot.exe BOOT.bin SOC.dtb IMAGE [--max N] [--input TEXT] [--until TEXT]\n";
+      eprintf "usage: boot.exe BOOT.bin SOC.dtb IMAGE [--max N] [--input TEXT] [--prompt TEXT] [--until TEXT]\n";
       Stdlib.exit 2
   in
   let read = In_channel.read_all in
@@ -86,7 +90,7 @@ let () =
             Out_channel.output_string stdout (String.drop_prefix out !printed);
             Out_channel.flush stdout;
             printed := len);
-          if (not !typing) && len > 0 && String.is_suffix out ~suffix:"> " then typing := true;
+          if (not !typing) && len > 0 && String.is_suffix out ~suffix:!prompt then typing := true;
           (match !pending with
            | c :: rest when !typing && soc.retired >= !next_key ->
              Soc.receive soc (String.of_char c);

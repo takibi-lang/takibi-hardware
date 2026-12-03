@@ -19,6 +19,7 @@ EXE      := $(ROOT)/_build/default/designs/soc_i9/bin/main.exe
 BOOT     ?= sw/linux/boot/boot.bin
 BOOT_BIN := $(ROOT)/_build/default/$(BOOT)
 LINUX    ?= $(ROOT)/build/linux
+FLASH_IMAGE ?= $(BUILD)/flash.bin
 HWSRCS   := $(shell find src bin rtl $(ROOT)/ip $(ROOT)/models -name '*.ml' -o -name dune -o -name '*.v' 2>/dev/null)
 LPF      := colorlight_i9.lpf
 CLOCK_MHZ = $$($(EXE) clock-mhz)
@@ -31,6 +32,7 @@ MAX_LC   := $(if $(filter 2,$(HARTS)),16000,9000)
 EXPECT_BRAM := 18
 FLASH_DTB := 0x200000
 FLASH_KERNEL := 0x210000
+FLASH_BYTES := 0x800000
 
 all: $(BUILD)/top.bit resources
 
@@ -63,17 +65,19 @@ names: $(BUILD)/soc_board.v
 prog: $(BUILD)/top.bit
 	openFPGALoader -b colorlight-i9 $<
 
-$(BUILD)/flash.bin: $(BUILD)/top.bit $(LINUX)/boot/soc.dtb $(LINUX)/kernel/arch/riscv/boot/Image
+$(FLASH_IMAGE): $(BUILD)/top.bit $(LINUX)/boot/soc.dtb $(LINUX)/kernel/arch/riscv/boot/Image
 	python3 -c 'import sys; \
 	  img = bytearray(b"\xff" * $(FLASH_KERNEL)); \
 	  bit = open(sys.argv[1], "rb").read(); dtb = open(sys.argv[2], "rb").read(); \
 	  assert len(bit) <= $(FLASH_DTB) and len(dtb) <= $(FLASH_KERNEL) - $(FLASH_DTB); \
 	  img[0:len(bit)] = bit; img[$(FLASH_DTB):$(FLASH_DTB) + len(dtb)] = dtb; \
-	  open(sys.argv[4], "wb").write(img + open(sys.argv[3], "rb").read())' \
+	  kernel = open(sys.argv[3], "rb").read(); \
+	  assert len(img) + len(kernel) <= $(FLASH_BYTES), "Linux image exceeds SPI flash capacity"; \
+	  open(sys.argv[4], "wb").write(img + kernel)' \
 	  $(BUILD)/top.bit $(LINUX)/boot/soc.dtb $(LINUX)/kernel/arch/riscv/boot/Image $@
 	@ls -l $@
 
-flash: $(BUILD)/flash.bin
+flash: $(FLASH_IMAGE)
 	openFPGALoader -b colorlight-i9 --unprotect-flash -f $<
 
 clean:

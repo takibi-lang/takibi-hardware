@@ -17,6 +17,25 @@ done, what was learned, and the numbers measured that day.
   The existing SymbiYosys arbiter proof, cover check, and negative case
   now run under make ci.
 
+## 2026-12-03: minimal BusyBox UART console on the i9 (#34)
+
+- Added opt-in BusyBox images and a golden-model boot test. BusyBox init
+  uses static console nodes, mounts procfs, and respawns a root ash login
+  shell on ttyS0. The pinned bare-metal GCC builds soft-float musl and
+  links BusyBox with static CRT objects for RV32IMA.
+- Legacy PTY registration exhausted early boot memory (B-0052). The
+  BusyBox kernel disables legacy PTYs. Linux UAPI headers enable the init
+  serial console probe (B-0053).
+- BusyBox is 251,336 bytes stripped. The kernel with initramfs is
+  2,334,772 bytes, versus 2,211,896 bytes for the benchmark REPL image.
+  The golden model reports 5,360 KiB available at boot and 3,972 KiB
+  MemAvailable with the root shell running. Procfs and shell respawn
+  passed on the model, and the REPL still answers its help command.
+- S4: backed up the i9 SPI flash, then wrote the 4,497,460-byte BusyBox
+  flash image via DAPLink. The board reported 5,360 KiB available at boot
+  and 3,816 KiB MemAvailable from ash. UART command execution, shell
+  respawn, and UID 0 passed.
+
 ## 2026-11-26: readable shell substitutions in the Takibi slide theme
 
 - Fixed `docs/talks/theme/takibi.css`: highlight.js marks a command

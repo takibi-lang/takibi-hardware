@@ -53,3 +53,29 @@ model-smp: images-smp
 	          'hello from U-mode' 'dhrystone: DMIPS/MHz'; do \
 	  grep -qF "$$l" $(OUT_SMP)/model.log || { echo "FAIL: missing '$$l'" >&2; exit 1; }; done
 	@echo "OK: Linux boots with two harts on the SoC model and the REPL answers"
+
+# Minimal root console (#34), using the same boot ROM and device tree.
+OUT_BUSYBOX := $(ROOT)/build/linux-busybox
+
+images-busybox:
+	mkdir -p $(OUT_BUSYBOX)
+	$(ROOT)/sw/linux/build-busybox.sh $(OUT_BUSYBOX)/rootfs > $(OUT_BUSYBOX)/busybox.log 2>&1 || \
+	  { tail -40 $(OUT_BUSYBOX)/busybox.log; exit 1; }
+	$(ROOT)/sw/linux/build-kernel.sh $(OUT_BUSYBOX)/kernel $(OUT_BUSYBOX)/rootfs/initramfs.list \
+	  $(ROOT)/sw/linux/kernel-busybox.config > $(OUT_BUSYBOX)/kernel.log 2>&1 || \
+	  { tail -40 $(OUT_BUSYBOX)/kernel.log; exit 1; }
+	$(ROOT)/sw/linux/build-boot.sh $(OUT_BUSYBOX)/boot $(OUT_BUSYBOX)/kernel
+
+model-busybox: images-busybox
+	cd $(ROOT) && dune build ./models/soc_model/bin/boot.exe
+	$(BOOT) $(OUT_BUSYBOX)/boot/boot.bin $(OUT_BUSYBOX)/boot/soc.dtb \
+	  $(OUT_BUSYBOX)/kernel/arch/riscv/boot/Image --prompt '# ' \
+	  --input "cat /proc/meminfo\rexit\rcat /proc/self/status\recho SHELL''READY\r" \
+	  --until 'SHELLREADY' --max 200000000 > $(OUT_BUSYBOX)/model.log
+	grep -q '^MemAvailable:' $(OUT_BUSYBOX)/model.log
+	grep -Eq '^Uid:[[:space:]]+0[[:space:]]+0[[:space:]]+0[[:space:]]+0' $(OUT_BUSYBOX)/model.log
+	grep -q '^SHELLREADY' $(OUT_BUSYBOX)/model.log
+	! grep -q "can't log to" $(OUT_BUSYBOX)/model.log
+	@echo "OK: BusyBox ash reads procfs and respawns on the SoC model"
+
+.PHONY: images-busybox model-busybox

@@ -165,6 +165,35 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 - Regression: make -C formal eqy-uart proves the unchanged netlist and
   requires a counterexample for a different baud divisor.
 
+### B-0053: BusyBox init tried to log to an absent virtual console
+
+- Date: 2026-12-03
+- Project: sw/linux (BusyBox console, #34)
+- Found at: S1 (Linux on the golden SoC model); Catchable at: S1
+- Class: toolchain
+- Symptom: every init action printed "can't log to /dev/tty5" on UART.
+- Cause: the bare-metal compiler did not define __linux__. BusyBox
+  compiled out the Linux VT probe that selects stderr for a serial console.
+- Fix: compile BusyBox with __linux__ and the pinned Linux UAPI headers.
+- Regression: model-busybox checks that init starts and respawns ash
+  without reporting the missing log console.
+
+### B-0052: legacy PTY registration exhausted RAM before BusyBox init
+
+- Date: 2026-12-03
+- Project: sw/linux (BusyBox console, #34)
+- Found at: S1 (Linux on the golden SoC model); Catchable at: S1
+- Class: resource
+- Symptom: the kernel panicked with "System is deadlocked on memory"
+  before launching /init on the 8 MiB SoC.
+- Cause: the larger built-in initramfs reduced early boot memory headroom.
+  The allocation failure traced through tty_register_driver to pty_init,
+  which registers the legacy PTYs before the kernel frees init memory.
+- Fix: disable CONFIG_LEGACY_PTYS in the BusyBox kernel fragment. The
+  interactive session uses the physical UART ttyS0.
+- Regression: make -C sw/linux model-busybox boots to ash, reads procfs,
+  and checks that the root shell respawns after exiting.
+
 ### B-0051: the i9 MCU pipeline fell below 40 MHz after unrelated changes
 
 - Date: 2026-11-06

@@ -49,6 +49,21 @@ BOOT=sw/soc_test/memtest.bin BUILD=build-memtest prog` (SDRAM and flash
 test from the boot ROM). First session with a board:
 [docs/BRINGUP_I9.md](docs/BRINGUP_I9.md).
 
+### Minimal BusyBox console (#34)
+
+```sh
+make -C sw/linux model-busybox
+make -C designs/soc_i9 LINUX="$PWD/build/linux-busybox" \
+    FLASH_IMAGE="$PWD/build/linux-busybox/flash.bin" flash
+make i9-term
+```
+
+Use `make -C sw/linux images-busybox` to build the images alone. BusyBox init
+starts a root ash login shell on ttyS0 and respawns it after `exit`. The
+initramfs supplies static console device nodes and init mounts procfs.
+The shell uses the UART directly, so the BusyBox kernel disables legacy PTYs.
+Use `cat /proc/meminfo` to inspect the memory available to the shell.
+
 The UART verification pilots and the cache coverage counters are described
 in [the verification workflow](docs/WORKFLOW.md#verification-pilots-35).
 
