@@ -1,0 +1,3 @@
+(executable
+ (name main)
+ (libraries dvi_i9 hardcaml stdio))

@@ -3,6 +3,26 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-10: DVI 640x480@60 test pattern on the i9 HDMI port (takibi #1640)
+
+- New ip/dvi: TMDS encoder (two pipeline stages, pixel enable), an OCaml
+  reference model written from the DVI 1.0 flow chart, raster timing,
+  colour bars and a transmitter that loads four 10-bit shift registers
+  every fifth clock and sends two bits per clock through ODDRX1F. One
+  clock domain: 125 MHz from the PLL, pixel clock exactly 25 MHz
+  (59.5 Hz frames); the TMDS clock lane is the symbol 0000011111.
+- designs/dvi_i9: board top, pins G19/H20, E20/F19, C20/D19, J19/K19
+  (blue, green, red, clock) from wuxx/Colorlight-FPGA-Projects 5042201f
+  (i5-v6.0 HDMI block), each pair as two LVCMOS33 pins in opposite phase.
+- S1: encoder equals the model over 100k random inputs with random
+  enables; model round-trips all bytes through a receiver decoder with
+  |cnt| <= 8; 640x480 raster (800x525, hsync 96 at x=656, vsync 2 lines at
+  y=490); end-to-end decode of all four lanes for a tiny mode and a full
+  640x480 frame (307200 pixels, no errors). Negative tests for both
+  comparisons. Two bench defects (B-0056, B-0057).
+- S3, pinned toolchain: 425 TRELLIS_COMB, no DP16KD, Fmax 181 MHz at a
+  125 MHz target.
+
 ## 2026-12-03: enable BusyBox multi-call dispatch (#34)
 
 - Enabled CONFIG_BUSYBOX so the bare command prints usage and dispatches

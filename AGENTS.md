@@ -100,10 +100,12 @@ Follows the usual HDL split between reusable IP and chip/board top levels
 |------|------|
 | `ip/uart/` | 8N1 UART transmitter and receiver; bench with line driver and monitors |
 | `ip/rv32/` | RV32I/RV32E core: ALU, immediate generator, decoder, multi-cycle core; lockstep bench |
+| `ip/dvi/` | DVI transmitter: TMDS encoder (with an OCaml reference model), 640x480 raster timing, colour bars, DDR lane serialiser; bench decodes the lanes |
 | `ip/mcu/` | The MCU (core + RAM + UART + LEDs + counters) with a `Config.t`; `gen/` holds the board generators' shared code |
 | `designs/blink/` | LED blinker, the smallest end-to-end example |
 | `designs/hello/` | Prints "Hello, iCEstick!" over the UART |
 | `designs/mcu/` | iCEstick top for the MCU (RV32E, 4 KiB) |
+| `designs/dvi_i9/` | Colorlight i9 HDMI test pattern (640x480@60) on the ext board |
 | `designs/mcu_i9/` | Colorlight i9 (ECP5 LFE5U-45F) top for the MCU (RV32I, 64 KiB); `mk/ecp5.mk` flow |
 | `bench/ref_cores/` | Reference cores (riscv-ice40 survey): area and Dhrystone, see docs/BENCHMARKS.md |
 | `models/rv32_model/` | RV32I/RV32E golden model (OCaml), MMIO hooks, tiny assembler |

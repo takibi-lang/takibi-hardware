@@ -88,6 +88,7 @@ Kept building and tested by `make`, no longer the focus:
 | Directory | Description |
 |-----------|-------------|
 | [designs/mcu_i9](designs/mcu_i9/) | RV32I MCU (pipelined core, no MMU) on the i9 running Dhrystone: `make i9-prog`, `make i9-term` |
+| [designs/dvi_i9](designs/dvi_i9/), [ip/dvi](ip/dvi/) | 640x480@60 DVI colour bars on the ext board's HDMI port (TMDS through ODDRX1F, one 125 MHz clock): `make dvi-i9-prog` |
 | [designs/jtag_i9](designs/jtag_i9/) | ECP5 JTAG register test |
 | [designs/mcu](designs/mcu/), [ip/mcu](ip/mcu/) | RV32E MCU on the iCEstick (iCE40HX1K): `make mcu-prog`, `make mcu-term` |
 | [designs/hello](designs/hello/), [designs/blink](designs/blink/), [ip/uart](ip/uart/) | First iCEstick designs and the UART |

@@ -1,0 +1,6 @@
+(library
+ (name dvi_test)
+ (inline_tests)
+ (libraries dvi dvi_bench hardcaml stdio)
+ (preprocess
+  (pps ppx_jane ppx_expect)))

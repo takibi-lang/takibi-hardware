@@ -1,0 +1,28 @@
+# Colorlight i9 v7.2 with the Muse Lab ext board: 25 MHz oscillator, LED
+# D2 (active low), and the ext board's HDMI connector (video out only).
+LOCATE COMP "clock" SITE "P3";
+IOBUF PORT "clock" IO_TYPE=LVCMOS33;
+FREQUENCY PORT "clock" 25 MHZ;
+
+LOCATE COMP "led_n" SITE "L2";
+IOBUF PORT "led_n" IO_TYPE=LVCMOS33 DRIVE=4;
+
+# HDMI: wuxx/Colorlight-FPGA-Projects commit 5042201f,
+# src/i5/hdmi_test_pattern/ulx3s_v20_segpdi.lpf, block "i5-v6.0 HDMI".
+# Index 0 blue, 1 green, 2 red, 3 clock; each pair as two LVCMOS33 pins.
+LOCATE COMP "gpdi_dp[0]" SITE "G19";
+LOCATE COMP "gpdi_dn[0]" SITE "H20";
+LOCATE COMP "gpdi_dp[1]" SITE "E20";
+LOCATE COMP "gpdi_dn[1]" SITE "F19";
+LOCATE COMP "gpdi_dp[2]" SITE "C20";
+LOCATE COMP "gpdi_dn[2]" SITE "D19";
+LOCATE COMP "gpdi_dp[3]" SITE "J19";
+LOCATE COMP "gpdi_dn[3]" SITE "K19";
+IOBUF PORT "gpdi_dp[0]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dn[0]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dp[1]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dn[1]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dp[2]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dn[2]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dp[3]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dn[3]" IO_TYPE=LVCMOS33 DRIVE=4;

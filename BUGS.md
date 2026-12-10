@@ -149,6 +149,41 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0057: Dvi_bench read the DDR lanes one clock after the shift-register load
+
+- Date: 2026-12-10
+- Project: ip/dvi (DVI test pattern, takibi #1640)
+- Found at: S1; Catchable at: S1
+- Class: testbench timing or protocol
+- Symptom: the first end-to-end run reported the clock lane not equal to
+  0000011111 and nearly every symbol wrong, in both the tiny mode and
+  640x480, while the encoder-versus-model and timing tests passed.
+- Cause: the bench cycled the simulation before reading d0/d1 in the
+  iteration after the load, so every reassembled symbol started two bits
+  late. The RTL was right.
+- Fix: read the outputs before the clock edge and start a symbol on the
+  edge after a cycle with pixel_enable; the bench now fails if a load
+  arrives at any bit count other than ten.
+- Regression: "dvi_tx end to end" (tiny mode and 640x480) checks the clock
+  lane and every pixel; "end to end rejects swapped colours" is its
+  negative test.
+
+### B-0056: hand-worked TMDS symbol for 0xff was wrong in the expectation
+
+- Date: 2026-12-10
+- Project: ip/dvi (takibi #1640)
+- Found at: S1; Catchable at: S1
+- Class: testbench
+- Symptom: the "model: known symbols" expect test printed 0b1000000000
+  (cnt -8) for 0xff where the test expected 0b1011111111 (cnt 6).
+- Cause: the expected value was written from memory, not worked through
+  the DVI 1.0 flow chart. 0xff selects XNOR mode, q_m = 0_11111111, and
+  with zero disparity the low byte is inverted: 0b1000000000.
+- Fix: the expectation, with the derivation in the test comment. The
+  model was right; it also round-trips every byte through an independent
+  receiver decoder.
+- Regression: the same expect test.
+
 ### B-0055: the minimal BusyBox image omitted the multi-call entry point
 
 - Date: 2026-12-03

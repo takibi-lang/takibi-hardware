@@ -38,6 +38,8 @@
 #   make soc-i9-flash    write the bitstream, the device tree and the kernel
 #                        into the SPI flash (then the board boots Linux)
 #   make soc-i9-prog     load the bitstream into SRAM only (flash images kept)
+# DVI 640x480@60 colour bars on the i9 ext board's HDMI port (takibi #1640):
+#   make dvi-i9-prog     build designs/dvi_i9 and load it into SRAM
 # Other designs: make -C designs/<name> prog.
 
 # Serial ports: the devcontainer sees the host's /dev read-only under
@@ -45,7 +47,7 @@
 TTY ?= /dev-host/ttyUSB1
 I9_TTY ?= $(firstword $(wildcard /dev-host/serial/by-id/usb-ARM_DAPLink*-if01) /dev-host/ttyACM0)
 
-BOARD_PROJECTS := designs/blink designs/hello designs/mcu designs/mcu_i9
+BOARD_PROJECTS := designs/blink designs/hello designs/mcu designs/mcu_i9 designs/dvi_i9
 
 all: setup langcheck selftest test formal board-sim netlist-sim synth names
 
@@ -115,6 +117,9 @@ names:
 
 ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names icebram-check ecpbram-check
 
+dvi-i9-prog:
+	$(MAKE) --no-print-directory -C designs/dvi_i9 prog
+
 soc-i9:
 	$(MAKE) -C designs/soc_i9
 
@@ -172,4 +177,4 @@ clean:
 	dune clean
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p clean; done
 
-.PHONY: formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth names ci clean
+.PHONY: dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth names ci clean

@@ -1,0 +1,5 @@
+(library
+ (name dvi_bench)
+ (libraries dvi hardcaml)
+ (preprocess
+  (pps ppx_jane)))
