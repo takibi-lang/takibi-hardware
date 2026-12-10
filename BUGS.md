@@ -167,8 +167,9 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 - Fix: none in the tool yet. Workaround in the takibi repository
   (scripts/fpga_i9.sh): run `openFPGALoader -b colorlight-i9
   --unprotect-flash` on its own before a flash write, and always write
-  with --verify. The same applies to this repository's flash targets
-  (soc-i9-flash, flash) on a protected chip.
+  with --verify. designs/soc_i9's flash target already passes
+  --unprotect-flash in the same call; whether that call suffices under
+  BP=7 is not verified here.
 - Regression: takibi's fpga-i9-kernel-smoke requires the Takibi line on
   the UART after the write; no cheaper stage can see the chip's state.
 
