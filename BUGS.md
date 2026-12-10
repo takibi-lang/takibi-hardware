@@ -149,6 +149,29 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0058: openFPGALoader v1.2.0 silently drops a flash write under BP=7
+
+- Date: 2026-12-10
+- Project: designs/soc_i9 flash images (found from the takibi repository,
+  takibi-lang/takibi #1631, tracked in #1636)
+- Found at: S4; Catchable at: S4 (only with --verify or a read-back)
+- Class: toolchain
+- Symptom: writing a kernel image to the SPI flash at 0x210000 printed
+  Erasing/Writing Done, but the board kept booting the old Linux image;
+  a read-back still held the old Image header, and --verify reported
+  "Verification failed at 2162690".
+- Cause: the i9's W25Q64 status register read 0x1c (BP=7, TB=0), which
+  protects the whole chip. openFPGALoader v1.2.0 (OSS CAD Suite
+  2026-10-28) took the protected range as 0x400000-0x7fffff, did not
+  unprotect before writing below it, and reported success.
+- Fix: none in the tool yet. Workaround in the takibi repository
+  (scripts/fpga_i9.sh): run `openFPGALoader -b colorlight-i9
+  --unprotect-flash` on its own before a flash write, and always write
+  with --verify. The same applies to this repository's flash targets
+  (soc-i9-flash, flash) on a protected chip.
+- Regression: takibi's fpga-i9-kernel-smoke requires the Takibi line on
+  the UART after the write; no cheaper stage can see the chip's state.
+
 ### B-0057: Dvi_bench read the DDR lanes one clock after the shift-register load
 
 - Date: 2026-12-10
