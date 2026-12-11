@@ -31,13 +31,14 @@ type result =
 let clock_hz = 50_000_000
 let baud = 5_000_000 (* fast: 10 cycles per bit, for simulation *)
 
-let config ?(harts = 1) ~boot_rom () =
+let config ?(harts = 1) ?(framebuffer = false) ~boot_rom () =
   { Top.Config.clock_hz
   ; baud
   ; boot_rom
   ; sdram = Sdram.Sdram_ctrl.Config.create ~clock_mhz:50 ()
   ; tlb_entries = 8
   ; harts
+  ; framebuffer
   }
 ;;
 

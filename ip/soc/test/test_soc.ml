@@ -113,3 +113,41 @@ let%expect_test "SoC: memories, UART, timer and PLIC interrupts, in lockstep" =
     flash
     |}]
 ;;
+
+(* The framebuffer behind Config.framebuffer (takibi #1628): the core reads
+   the ID register (printing its "TFB" bytes), writes bytes into the pixel
+   memory and reads them back, writes CTRL and reads it back. The pixel
+   clock input stays low: the bus side does not depend on it. *)
+let%expect_test "SoC with the framebuffer: registers and pixel memory from the core" =
+  let regs = Fb.Fb_contract.regs_base
+  and mem = Fb.Fb_contract.mem_base in
+  let main =
+    A.li 1 regs
+    @ [ A.lw 2 1 (Fb.Fb_contract.offset "id") ]
+    @ List.concat_map [ 24; 16; 8 ] ~f:(fun s -> A.srli 3 2 s :: putc 3)
+    @ A.li 4 mem
+    @ A.li 5 (Char.to_int 'o')
+    @ A.li 6 (Char.to_int 'k')
+    @ [ A.sb 5 4 0x101; A.sb 6 4 0x102; A.lbu 7 4 0x101; A.lbu 8 4 0x102 ]
+    @ putc 7
+    @ putc 8
+    @ A.li 9 3
+    @ [ A.sw 9 1 (Fb.Fb_contract.offset "ctrl"); A.lw 10 1 (Fb.Fb_contract.offset "ctrl") ]
+    @ [ A.addi 10 10 (Char.to_int '0') ]
+    @ putc 10
+    @ puts "\n"
+    @ A.li 31 Map.uart_base
+    @ [ A.lbu 30 31 5; A.andi 30 30 0x40; A.beq 30 0 (-8) ]
+    @ [ A.ebreak ]
+  in
+  let boot_rom = Array.of_list main in
+  let sim =
+    H.Sim.create
+      (Soc.Soc_top.create
+         (H.config ~framebuffer:true ~boot_rom ())
+         (Hardcaml.Scope.create ~flatten_design:true ()))
+  in
+  let r = H.run ~sim ~lockstep:false ~boot_rom ~flash:"" ~max_cycles:100_000 () in
+  printf "output %S halted %s\n" r.output (Option.value_map r.halted ~default:"no" ~f:Int.to_string);
+  [%expect {| output "TFBok3\n" halted 2 |}]
+;;

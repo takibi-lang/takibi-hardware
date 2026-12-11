@@ -56,6 +56,7 @@ let config ~boot_rom =
         ()
   ; tlb_entries = 8
   ; harts
+  ; framebuffer = false
   }
 ;;
 
@@ -115,6 +116,8 @@ let create ~boot_rom scope (i : _ I.t) =
       ; uart_rx = i.uart_rx
       ; flash_miso = i.flash_miso
       ; sdram_dq_in = sdram_dq_capture
+      ; pixel_clock = gnd
+      ; pixel_clear = gnd
       }
   in
   let led =

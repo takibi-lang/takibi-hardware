@@ -32,26 +32,28 @@ let decode s =
     if s lsr 10 <> 0 then Bad s else Data !d
 ;;
 
-(* Runs [cycles] clocks and returns, per lane, the symbols aligned on the
+(* Runs [cycles] clocks (pulsing [clear] first) and returns, per lane, the symbols aligned on the
    pixel enable: a symbol is the ten bits sent in the five cycles after a
    cycle with [pixel_enable] high. The first symbol is the shift
    registers' first load. *)
-let capture (sim : (_ Dvi.Dvi_tx.I.t, _ Dvi.Dvi_tx.O.t) Cyclesim.t) ~cycles =
-  let i = Cyclesim.inputs sim
-  and o = Cyclesim.outputs sim in
+let capture_ports ~(clear : Bits.t ref) ~(d0 : Bits.t ref) ~(d1 : Bits.t ref)
+      ~(pixel_enable : Bits.t ref) ~cycle ~cycles =
+  let o_d0 = d0
+  and o_d1 = d1
+  and o_pixel_enable = pixel_enable in
   let lanes = Array.init 4 ~f:(fun _ -> Queue.create ()) in
   let acc = Array.create ~len:4 0
   and nbits = ref (-1) in
-  i.clear := Bits.vdd;
-  Cyclesim.cycle sim;
-  i.clear := Bits.gnd;
+  clear := Bits.vdd;
+  cycle ();
+  clear := Bits.gnd;
   for _ = 1 to cycles do
     (* Outputs before the edge: two bits of the symbol in the shift
        registers; with [pixel_enable] high the edge loads the next one. *)
     if !nbits >= 0
     then (
-      let d0 = Bits.to_int !(o.d0)
-      and d1 = Bits.to_int !(o.d1) in
+      let d0 = Bits.to_int !o_d0
+      and d1 = Bits.to_int !o_d1 in
       for k = 0 to 3 do
         let b0 = (d0 lsr k) land 1
         and b1 = (d1 lsr k) land 1 in
@@ -62,12 +64,26 @@ let capture (sim : (_ Dvi.Dvi_tx.I.t, _ Dvi.Dvi_tx.O.t) Cyclesim.t) ~cycles =
       then (
         Array.iteri lanes ~f:(fun k q -> Queue.enqueue q acc.(k));
         Array.fill acc ~pos:0 ~len:4 0));
-    if Bits.to_bool !(o.pixel_enable)
+    if Bits.to_bool !o_pixel_enable
     then (
       (* A load must come exactly every ten bits. *)
       if !nbits > 0 && !nbits <> 10 then failwith "Dvi_bench: symbol boundary out of step";
       nbits := 0);
-    Cyclesim.cycle sim
+    cycle ()
   done;
   Array.map lanes ~f:Queue.to_list
+;;
+
+(* [capture_ports] on a Dvi_tx simulation. Other designs that embed
+   Dvi_tx (ip/fb) pass their own ports and cycle function. *)
+let capture (sim : (_ Dvi.Dvi_tx.I.t, _ Dvi.Dvi_tx.O.t) Cyclesim.t) ~cycles =
+  let i = Cyclesim.inputs sim
+  and o = Cyclesim.outputs sim in
+  capture_ports
+    ~clear:i.clear
+    ~d0:o.d0
+    ~d1:o.d1
+    ~pixel_enable:o.pixel_enable
+    ~cycle:(fun () -> Cyclesim.cycle sim)
+    ~cycles
 ;;

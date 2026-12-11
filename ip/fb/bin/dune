@@ -1,0 +1,5 @@
+; contract.exe tkb: the register contract as a Takibi source file (#1628).
+
+(executable
+ (name contract)
+ (libraries fb stdio))

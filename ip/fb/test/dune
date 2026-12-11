@@ -1,0 +1,6 @@
+(library
+ (name fb_test)
+ (inline_tests)
+ (libraries fb dvi dvi_bench hardcaml stdio)
+ (preprocess
+  (pps ppx_jane ppx_expect)))

@@ -3,6 +3,36 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-11: framebuffer with palette and DVI scanout (takibi #1628, stage 1)
+
+- New ip/fb: Fb_contract (region bases, register offsets, fields, reset
+  values, format codes; the RTL decodes from it), Framebuffer (four
+  byte-lane RAMs of 38400 words, a CPU port on the SoC clock and a read
+  port on the 125 MHz pixel clock; CTRL and PALETTE shadowed and copied
+  at the start of vertical blank under a two-flop req/ack toggle; STATUS
+  back through two flops, the frame counter in Gray code), Fb_model (the
+  reference picture), and bin/contract.exe, which prints the contract as
+  a Takibi source file (maintainer decision D60 Q2 (b) in takibi).
+- Soc_top.Config.framebuffer (default false; soc_i9 keeps it off): fb at
+  0x3000_0000 and its registers at 0x3100_0000, new ports pixel_clock,
+  pixel_clear, dvi_d0, dvi_d1 (unused and zero without it).
+- The pixel pipeline fits in Dvi_tx's five clocks per pixel: address,
+  word -> nibble, palette colour, sampled in the fifth clock; Dvi_tx is
+  unchanged. The Dvi bench's capture now takes ports (capture_ports) so a
+  design embedding Dvi_tx can reuse it.
+- S1: contract consistency and its Takibi rendering (expect test);
+  register block (reset values, RO writes and partial writes ignored,
+  palette round trip); pixel memory words, halfwords, bytes and an
+  out-of-range write; four 640x480 frames decoded from the TMDS lanes
+  against Fb_model (frame 0 black before the first blank, frame 1 the
+  image, a palette write in the middle of frame 1 seen only from frame 2,
+  CTRL.TEST in frame 2 giving colour bars in frame 3): 0 errors in every
+  frame, STATUS.FRAME 4. Negative test: the same capture against the model
+  with the nibble order flipped is rejected. SoC test: the core reads
+  "TFB" from ID, writes and reads back pixel bytes and CTRL.
+- No defect met at S0/S1 in this slice. Not done yet: S2 (Verilator, real
+  50/125 MHz ratio), S3 (EXPECT_BRAM with FB=1, Fmax), a board top.
+
 ## 2026-12-10: DVI 640x480@60 test pattern on the i9 HDMI port (takibi #1640)
 
 - New ip/dvi: TMDS encoder (two pipeline stages, pixel enable), an OCaml

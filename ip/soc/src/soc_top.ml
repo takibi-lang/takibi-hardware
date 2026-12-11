@@ -13,6 +13,13 @@
    window; the ROM and the register-bus devices accept at once and answer
    in the next cycle. A register remembers which target owes read data.
 
+   With [framebuffer] (takibi #1628, off by default) the SoC also has the
+   framebuffer of Fb.Framebuffer at Fb.Fb_contract's regions (0x3000_0000
+   pixels, 0x3100_0000 registers: bits 29 and 28 set, bit 24 picks the
+   registers), its pixel side on [pixel_clock] (5x the pixel clock) and
+   its TMDS lanes on [dvi_d0]/[dvi_d1]. Without it those ports are unused
+   and zero, and the decoder is the one above.
+
    Interrupts: MSIP and MTIP from the CLINT, MEIP and SEIP from the PLIC's
    M and S contexts (the UART is source 1); the core's time CSR and Sstc
    use the CLINT's mtime. *)
@@ -28,6 +35,7 @@ module Config = struct
     ; sdram : Sdram.Sdram_ctrl.Config.t
     ; tlb_entries : int
     ; harts : int (* 1 or 2 (#9) *)
+    ; framebuffer : bool (* #1628; false for the Linux SoC *)
     }
 end
 
@@ -38,6 +46,8 @@ module I = struct
     ; uart_rx : 'a
     ; flash_miso : 'a
     ; sdram_dq_in : 'a [@bits 32]
+    ; pixel_clock : 'a (* used with Config.framebuffer only *)
+    ; pixel_clear : 'a
     }
   [@@deriving hardcaml]
 end
@@ -59,6 +69,8 @@ module O = struct
     ; irq : 'a [@bits 4] (* MSIP, MTIP, MEIP, SEIP: the core's, for benches *)
     ; irq1 : 'a [@bits 4]
     ; mtime : 'a [@bits 64]
+    ; dvi_d0 : 'a [@bits 4] (* Fb.Framebuffer's lanes; zero without it *)
+    ; dvi_d1 : 'a [@bits 4]
     }
   [@@deriving hardcaml]
 end
@@ -70,6 +82,8 @@ module Target = struct
   let uart = 3
   let flash = 4
   let sdram = 5
+  let fb_mem = 6
+  let fb_regs = 7
 end
 
 let create (c : Config.t) scope (i : _ I.t) =
@@ -182,13 +196,24 @@ let create (c : Config.t) scope (i : _ I.t) =
   let req_wmask = pick (field `Wmask) in
   let req_valid = sel_valid in
   let addr = req_addr in
+  let flash_or_fb =
+    if c.framebuffer
+    then (
+      assert (
+        Fb.Fb_contract.mem_base = 0x3000_0000 && Fb.Fb_contract.regs_base = 0x3100_0000);
+      mux2
+        addr.:(28)
+        (mux2 addr.:(24) (of_int ~width:3 Target.fb_regs) (of_int ~width:3 Target.fb_mem))
+        (of_int ~width:3 Target.flash))
+    else of_int ~width:3 Target.flash
+  in
   let target =
     mux2
       addr.:(31)
       (of_int ~width:3 Target.sdram)
       (mux2
          addr.:(29)
-         (of_int ~width:3 Target.flash)
+         flash_or_fb
          (mux2
             addr.:(28)
             (of_int ~width:3 Target.uart)
@@ -287,6 +312,31 @@ let create (c : Config.t) scope (i : _ I.t) =
       }
   in
   Cache.O.Of_signal.assign cache_o cache;
+  (* Framebuffer (#1628) *)
+  let fb =
+    if c.framebuffer
+    then (
+      let fb_bus = bus Target.fb_mem
+      and fb_regs_bus = bus Target.fb_regs in
+      Some
+        (Fb.Framebuffer.hierarchical
+           scope
+           { Fb.Framebuffer.I.clock = i.clock
+           ; clear = i.clear
+           ; mem_read = fb_bus.read
+           ; mem_write = fb_bus.write
+           ; reg_read = fb_regs_bus.read
+           ; reg_write = fb_regs_bus.write
+           ; addr = fb_bus.addr
+           ; wdata = fb_bus.wdata
+           ; wmask = fb_bus.wmask
+           ; pixel_clock = i.pixel_clock
+           ; pixel_clear = i.pixel_clear
+           }))
+    else None
+  in
+  let fb_out f = Option.value_map fb ~default:(zero 4) ~f in
+  let fb_rdata = Option.value_map fb ~default:(zero 32) ~f:(fun fb -> fb.rdata) in
   (* Handshake *)
   let ready =
     mux2 (is Target.sdram) cache.ready (mux2 (is Target.flash) flash.ready vdd) -- "bus_ready"
@@ -319,7 +369,7 @@ let create (c : Config.t) scope (i : _ I.t) =
   mem_rdata
   <== mux
         owner
-        [ rom_data; clint.rdata; plic.rdata; uart.rdata; flash.rdata; cache.rdata; zero 32; zero 32 ];
+        [ rom_data; clint.rdata; plic.rdata; uart.rdata; flash.rdata; cache.rdata; fb_rdata; fb_rdata ];
   (* PLIC threshold -> interrupt decision -> bus request -> SDRAM dq enable
      was the one-core critical path: register the PLIC outputs *)
   let plic_irq = reg spec plic.irq -- "plic_irq_q" in
@@ -348,6 +398,8 @@ let create (c : Config.t) scope (i : _ I.t) =
   ; irq = hart_irq 0
   ; irq1 = hart_irq 1
   ; mtime
+  ; dvi_d0 = fb_out (fun fb -> fb.d0)
+  ; dvi_d1 = fb_out (fun fb -> fb.d1)
   }
 ;;
 
