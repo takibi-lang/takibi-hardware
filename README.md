@@ -13,6 +13,10 @@ on the board. See [docs/WORKFLOW.md](docs/WORKFLOW.md) for the method,
 [BUGS.md](BUGS.md) for the evidence, and [HISTORY.md](HISTORY.md) for the
 project log.
 
+Circuits are written in Hardcaml wherever it can express them; hand-written
+Verilog and SystemVerilog are kept to the minimum (vendor primitives,
+testbench shells, reference cores, formal properties). See AGENTS.md.
+
 ## The SoC
 
 - Core: multi-cycle RV32IMA with Zicsr, M/S/U modes, Sv32 MMU (TLB and

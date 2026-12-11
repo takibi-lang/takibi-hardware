@@ -34,6 +34,13 @@ evidence; `docs/WORKFLOW.md` describes the method.
   Agent hooks enforce this (`scripts/hooks/github-text-ascii-policy.sh`,
   wired into `.claude/settings.json` and `.codex/hooks.json`). Agents
   without hooks (e.g. opencode) must follow this rule by hand.
+- **Hardcaml first; hand-written Verilog/SystemVerilog is minimal.** Write
+  every circuit in Hardcaml (OCaml) wherever Hardcaml can express it.
+  Hand-written Verilog or SystemVerilog is allowed only where Hardcaml
+  cannot reach: vendor primitive wrappers, simulation testbench shells,
+  reference cores under bench/, and formal property files. A new
+  hand-written HDL file states in its header why Hardcaml could not be used.
+  (Maintainer decision, 2026-12-11.)
 - **Generated Verilog is an artifact.** Never edit it; change the HardCaml
   source and regenerate.
 - **Name every flip-flop.** Use `let%hw`, `let%hw_var` or `(--)` for every
