@@ -9,6 +9,9 @@ done, what was learned, and the numbers measured that day.
   takibi's bare driver test: the pixel and bit clocks toggle with the
   system clock (one rate in Verilator), so STATUS.FRAME advances every
   420000 cycles. Soc_harness.run takes ?framebuffer.
+- Fb_contract's Takibi rendering: constants are `const` (usable in
+  refinement bounds), plus FB_MEM_WINDOW_BYTES and io struct FbMem (the
+  16 MiB pixel window). takibi's bare driver test passes on the --fb sim.
 
 ## 2026-12-12: framebuffer S2 and S3 (takibi #1628)
 

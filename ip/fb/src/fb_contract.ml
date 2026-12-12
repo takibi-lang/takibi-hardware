@@ -23,6 +23,10 @@ let mem_base = 0x3000_0000
 let regs_base = 0x3100_0000
 let regs_bytes = 0x100
 
+(* The decoder's window for the pixel memory: everything below the
+   registers. A driver maps this much and keeps to SIZE inside it. *)
+let mem_window_bytes = regs_base - mem_base
+
 (* Pixel formats (FORMAT register). *)
 let format_indexed4_le = 1
 
@@ -199,24 +203,27 @@ let to_tkb () =
     then p "    %s: u32 at 0x%02x;\n" r.name r.offset
     else p "    %s: [u32; %d] at 0x%02x;\n" r.name r.count r.offset);
   p "}\n\n";
-  p "let FB_CONTRACT_VERSION: u32 = %d;\n" version;
-  p "let FB_ID: u32 = 0x%08x;\n" id;
-  p "let FB_MEM_BASE: usize = 0x%08x;\n" mem_base;
-  p "let FB_REGS_BASE: usize = 0x%08x;\n" regs_base;
-  p "let FB_REGS_BYTES: usize = 0x%x;\n" regs_bytes;
-  p "let FB_FORMAT_INDEXED4_LE: u32 = %d;\n" format_indexed4_le;
-  p "let FB_FORMAT_RGB565: u32 = %d;\n" format_rgb565;
-  p "let FB_PALETTE_ENTRIES: usize = %d;\n" palette_entries;
+  p "// The pixel memory window; SIZE bytes of it hold pixels.\n";
+  p "io struct FbMem {\n    bytes: [u8; %d] at 0x00;\n}\n\n" mem_window_bytes;
+  p "const FB_CONTRACT_VERSION: u32 = %d;\n" version;
+  p "const FB_ID: u32 = 0x%08x;\n" id;
+  p "const FB_MEM_BASE: usize = 0x%08x;\n" mem_base;
+  p "const FB_MEM_WINDOW_BYTES: usize = 0x%x;\n" mem_window_bytes;
+  p "const FB_REGS_BASE: usize = 0x%08x;\n" regs_base;
+  p "const FB_REGS_BYTES: usize = 0x%x;\n" regs_bytes;
+  p "const FB_FORMAT_INDEXED4_LE: u32 = %d;\n" format_indexed4_le;
+  p "const FB_FORMAT_RGB565: u32 = %d;\n" format_rgb565;
+  p "const FB_PALETTE_ENTRIES: usize = %d;\n" palette_entries;
   List.iter registers ~f:(fun r ->
     List.iter r.fields ~f:(fun f ->
       let n = Printf.sprintf "FB_%s_%s" (upper r.name) (upper f.field) in
-      p "let %s_SHIFT: u32 = %d;\n" n f.lsb;
-      p "let %s_MASK: u32 = 0x%x;\n" n (((1 lsl f.width) - 1) lsl f.lsb)));
+      p "const %s_SHIFT: u32 = %d;\n" n f.lsb;
+      p "const %s_MASK: u32 = 0x%x;\n" n (((1 lsl f.width) - 1) lsl f.lsb)));
   let g = stage1 in
-  p "let FB_STAGE1_WIDTH: u32 = %d;\n" g.width;
-  p "let FB_STAGE1_HEIGHT: u32 = %d;\n" g.height;
-  p "let FB_STAGE1_STRIDE: u32 = %d;\n" (stride g);
-  p "let FB_STAGE1_SIZE: u32 = %d;\n" (size g);
-  p "let FB_STAGE1_FORMAT: u32 = %d;\n" g.format;
+  p "const FB_STAGE1_WIDTH: u32 = %d;\n" g.width;
+  p "const FB_STAGE1_HEIGHT: u32 = %d;\n" g.height;
+  p "const FB_STAGE1_STRIDE: u32 = %d;\n" (stride g);
+  p "const FB_STAGE1_SIZE: u32 = %d;\n" (size g);
+  p "const FB_STAGE1_FORMAT: u32 = %d;\n" g.format;
   Buffer.contents b
 ;;

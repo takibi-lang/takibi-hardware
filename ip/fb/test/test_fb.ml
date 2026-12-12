@@ -55,33 +55,39 @@ let%expect_test "takibi rendering" =
         palette: [u32; 16] at 0x40;
     }
 
-    let FB_CONTRACT_VERSION: u32 = 1;
-    let FB_ID: u32 = 0x54464201;
-    let FB_MEM_BASE: usize = 0x30000000;
-    let FB_REGS_BASE: usize = 0x31000000;
-    let FB_REGS_BYTES: usize = 0x100;
-    let FB_FORMAT_INDEXED4_LE: u32 = 1;
-    let FB_FORMAT_RGB565: u32 = 2;
-    let FB_PALETTE_ENTRIES: usize = 16;
-    let FB_CTRL_ENABLE_SHIFT: u32 = 0;
-    let FB_CTRL_ENABLE_MASK: u32 = 0x1;
-    let FB_CTRL_TEST_SHIFT: u32 = 1;
-    let FB_CTRL_TEST_MASK: u32 = 0x2;
-    let FB_STATUS_IN_VBLANK_SHIFT: u32 = 0;
-    let FB_STATUS_IN_VBLANK_MASK: u32 = 0x1;
-    let FB_STATUS_FRAME_SHIFT: u32 = 16;
-    let FB_STATUS_FRAME_MASK: u32 = 0xffff0000;
-    let FB_PALETTE_BLUE_SHIFT: u32 = 0;
-    let FB_PALETTE_BLUE_MASK: u32 = 0xff;
-    let FB_PALETTE_GREEN_SHIFT: u32 = 8;
-    let FB_PALETTE_GREEN_MASK: u32 = 0xff00;
-    let FB_PALETTE_RED_SHIFT: u32 = 16;
-    let FB_PALETTE_RED_MASK: u32 = 0xff0000;
-    let FB_STAGE1_WIDTH: u32 = 640;
-    let FB_STAGE1_HEIGHT: u32 = 480;
-    let FB_STAGE1_STRIDE: u32 = 320;
-    let FB_STAGE1_SIZE: u32 = 153600;
-    let FB_STAGE1_FORMAT: u32 = 1;
+    // The pixel memory window; SIZE bytes of it hold pixels.
+    io struct FbMem {
+        bytes: [u8; 16777216] at 0x00;
+    }
+
+    const FB_CONTRACT_VERSION: u32 = 1;
+    const FB_ID: u32 = 0x54464201;
+    const FB_MEM_BASE: usize = 0x30000000;
+    const FB_MEM_WINDOW_BYTES: usize = 0x1000000;
+    const FB_REGS_BASE: usize = 0x31000000;
+    const FB_REGS_BYTES: usize = 0x100;
+    const FB_FORMAT_INDEXED4_LE: u32 = 1;
+    const FB_FORMAT_RGB565: u32 = 2;
+    const FB_PALETTE_ENTRIES: usize = 16;
+    const FB_CTRL_ENABLE_SHIFT: u32 = 0;
+    const FB_CTRL_ENABLE_MASK: u32 = 0x1;
+    const FB_CTRL_TEST_SHIFT: u32 = 1;
+    const FB_CTRL_TEST_MASK: u32 = 0x2;
+    const FB_STATUS_IN_VBLANK_SHIFT: u32 = 0;
+    const FB_STATUS_IN_VBLANK_MASK: u32 = 0x1;
+    const FB_STATUS_FRAME_SHIFT: u32 = 16;
+    const FB_STATUS_FRAME_MASK: u32 = 0xffff0000;
+    const FB_PALETTE_BLUE_SHIFT: u32 = 0;
+    const FB_PALETTE_BLUE_MASK: u32 = 0xff;
+    const FB_PALETTE_GREEN_SHIFT: u32 = 8;
+    const FB_PALETTE_GREEN_MASK: u32 = 0xff00;
+    const FB_PALETTE_RED_SHIFT: u32 = 16;
+    const FB_PALETTE_RED_MASK: u32 = 0xff0000;
+    const FB_STAGE1_WIDTH: u32 = 640;
+    const FB_STAGE1_HEIGHT: u32 = 480;
+    const FB_STAGE1_STRIDE: u32 = 320;
+    const FB_STAGE1_SIZE: u32 = 153600;
+    const FB_STAGE1_FORMAT: u32 = 1;
     |}]
 ;;
 
