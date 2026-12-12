@@ -81,7 +81,11 @@ synth:
 # <design>/<build>/seed<n>/nextpnr.log, each job's output in
 # <design>/<build>/seed<n>.make.log (its tail is printed when it fails). Its fmax spread is the measurement
 # takibi's hardware_publish.sh compares (the median per design and clock).
+# The same list is what scripts/pnr_seeds.sh tries, in order, when a
+# design's default placement misses timing (#45; the seed kept is in
+# <design>/<build>/pnr_seed.txt, PNR_SEED=<n> reproduces it).
 SEEDS ?= 1 2 3 4 5
+export SEEDS
 FMAX_JOBS ?= 5
 fmax-seeds:
 	@for d in $(BOARD_PROJECTS) designs/soc_i9 designs/soc_i9+fb; do \

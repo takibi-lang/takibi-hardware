@@ -45,7 +45,7 @@ $(BUILD)/top.json: $(BUILD)/top.v
 	yosys -q -l $(BUILD)/yosys.log -p 'synth_ecp5 -top top -json $@' $<
 
 $(BUILD)/placeholder.config: $(BUILD)/top.json $(LPF)
-	$(PNR) -l $(BUILD)/nextpnr.log --json $< --textcfg $@
+	$(ROOT)/scripts/pnr_seeds.sh $(BUILD) --textcfg $@ $(PNR)
 	@grep -m1 'TRELLIS_COMB:' $(BUILD)/nextpnr.log
 	@grep -m1 'DP16KD:' $(BUILD)/nextpnr.log
 	@grep 'Max frequency' $(BUILD)/nextpnr.log | tail -1

@@ -34,7 +34,7 @@ $(BUILD)/top.json: $(BUILD)/top.v
 PNR = nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF)
 
 $(BUILD)/top.config: $(BUILD)/top.json $(LPF)
-	$(PNR) -l $(BUILD)/nextpnr.log --json $< --textcfg $@
+	$(ROOT)/scripts/pnr_seeds.sh $(BUILD) --textcfg $@ $(PNR)
 	@grep -m1 'TRELLIS_COMB:' $(BUILD)/nextpnr.log
 	@grep 'Max frequency' $(BUILD)/nextpnr.log | tail -1
 

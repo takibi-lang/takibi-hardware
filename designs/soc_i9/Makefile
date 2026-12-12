@@ -54,7 +54,7 @@ $(BUILD)/top.json: $(BUILD)/soc_board.v rtl/top.v
 	yosys -q -l $(BUILD)/yosys.log -p 'read_verilog $(FB_DEFINE) rtl/top.v $(BUILD)/soc_board.v; synth_ecp5 -top top -json $@'
 
 $(BUILD)/top.config: $(BUILD)/top.json $(LPF) colorlight_i9_fb.lpf
-	$(PNR) -l $(BUILD)/nextpnr.log --json $< --textcfg $@
+	$(ROOT)/scripts/pnr_seeds.sh $(BUILD) --textcfg $@ $(PNR)
 	@grep -m1 'TRELLIS_COMB:' $(BUILD)/nextpnr.log
 	@grep -m1 'DP16KD:' $(BUILD)/nextpnr.log
 	@grep 'Max frequency' $(BUILD)/nextpnr.log | tail -1

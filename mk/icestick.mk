@@ -88,7 +88,7 @@ $(BUILD)/top.json: $(BUILD)/top.v
 PNR = nextpnr-ice40 -q --hx1k --package tq144 --freq 12 --pcf icestick.pcf
 
 $(PNR_ASC): $(BUILD)/top.json icestick.pcf
-	$(PNR) -l $(BUILD)/nextpnr.log --json $< --asc $@
+	$(ROOT)/scripts/pnr_seeds.sh $(BUILD) --asc $@ $(PNR)
 	@grep -m1 'ICESTORM_LC:' $(BUILD)/nextpnr.log
 	@grep -m1 'ICESTORM_RAM:' $(BUILD)/nextpnr.log
 	@grep 'Max frequency' $(BUILD)/nextpnr.log | tail -1

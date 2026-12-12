@@ -54,4 +54,39 @@ printf '%s' '{"tool_name":"Bash","tool_input":{"command":"echo \u5272"}}' \
 # The toolchain check must reject tools that are not the pinned ones.
 PATH=/usr/bin:/bin ./toolchain.sh check > /dev/null 2>&1 && fail "toolchain check accepted an unpinned PATH"
 
+
+# The seed retry (#45): a fake nextpnr that meets timing only with the
+# seeds in $PASS, fails timing otherwise, and errors outright with ERR=1.
+cat > "$tmp/fake_pnr" <<'S'
+#!/usr/bin/env bash
+seed=default log= out=
+while [ $# -gt 0 ]; do
+  case $1 in
+    --seed) seed=$2; shift ;;
+    -l) log=$2; shift ;;
+    --textcfg) out=$2; shift ;;
+  esac
+  shift
+done
+if [ -n "${ERR:-}" ]; then echo "ERROR: bad json" > "$log"; exit 1; fi
+case " $PASS " in
+  *" $seed "*) echo "Info: Max frequency for clock 'c': 51.00 MHz (PASS at 50.00 MHz)" > "$log"; echo "$seed" > "$out"; exit 0 ;;
+esac
+echo "ERROR: Max frequency for clock 'c': 47.00 MHz (FAIL at 50.00 MHz)" > "$log"
+exit 1
+S
+chmod +x "$tmp/fake_pnr"
+mkdir -p "$tmp/b"
+seeds() { ./pnr_seeds.sh "$tmp/b" --textcfg "$tmp/b/top.config" "$tmp/fake_pnr" 2> /dev/null; }
+PASS=default seeds || fail "pnr_seeds rejected a passing default seed"
+[ "$(cat "$tmp/b/pnr_seed.txt")" = default ] || fail "pnr_seeds did not record the default seed"
+PASS="3 4" seeds || fail "pnr_seeds did not retry the seeds"
+[ "$(cat "$tmp/b/pnr_seed.txt")" = 3 ] || fail "pnr_seeds did not keep the first passing seed"
+[ "$(cat "$tmp/b/top.config")" = 3 ] || fail "pnr_seeds kept another seed's output"
+PASS=9 seeds && fail "pnr_seeds accepted a build where no seed meets timing"
+ERR=1 PASS=default seeds && fail "pnr_seeds accepted a nextpnr error"
+PASS=4 PNR_SEED=4 seeds || fail "pnr_seeds rejected PNR_SEED"
+[ "$(cat "$tmp/b/pnr_seed.txt")" = 4 ] || fail "pnr_seeds did not record PNR_SEED"
+PASS=default PNR_SEED=4 seeds && fail "pnr_seeds fell back from a failing PNR_SEED"
+
 echo "OK: check self-tests"

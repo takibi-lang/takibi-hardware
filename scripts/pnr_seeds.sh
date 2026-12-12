@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# pnr_seeds.sh BUILD OUTFLAG OUT PNR...: place and route BUILD/top.json
+# into OUT (OUTFLAG is --textcfg or --asc) with the nextpnr command PNR...,
+# logging to BUILD/nextpnr.log (issue #45).
+#
+# The shipped bitstream must meet timing, and whether one placement does
+# is seed noise on the tight designs: when the default seed misses timing
+# ("FAIL at"), the seeds of SEEDS (default "1 2 3 4 5", the fmax list of
+# takibi#1692) are tried in order and the first one that meets timing is
+# kept. Any other nextpnr error fails at once; no passing seed fails.
+# The choice is recorded in BUILD/pnr_seed.txt ("default" or the seed);
+# PNR_SEED=<n> places with that seed only, to reproduce a build.
+set -u
+build=$1 outflag=$2 out=$3
+shift 3
+log=$build/nextpnr.log
+record=$build/pnr_seed.txt
+rm -f "$record"
+
+run() { # run [seed]: 0 meets timing, 1 misses it, 2 another error
+  local seed_args=()
+  [ $# -gt 0 ] && seed_args=(--seed "$1")
+  if "${pnr[@]}" "${seed_args[@]}" -l "$log" --json "$build/top.json" "$outflag" "$out"; then
+    return 0
+  fi
+  if grep -q "FAIL at" "$log"; then return 1; fi
+  return 2
+}
+
+pnr=("$@")
+if [ -n "${PNR_SEED:-}" ]; then
+  run "$PNR_SEED" || exit 1
+  echo "$PNR_SEED" >"$record"
+  exit 0
+fi
+run
+case $? in
+  0) echo default >"$record"; exit 0 ;;
+  2) exit 1 ;;
+esac
+for s in ${SEEDS:-1 2 3 4 5}; do
+  echo "pnr_seeds: the default seed misses timing; trying seed $s" >&2
+  run "$s"
+  case $? in
+    0) echo "$s" >"$record"; echo "pnr_seeds: seed $s meets timing (recorded in $record)" >&2; exit 0 ;;
+    2) exit 1 ;;
+  esac
+done
+echo "pnr_seeds: no seed of '${SEEDS:-1 2 3 4 5}' meets timing" >&2
+exit 1
