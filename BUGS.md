@@ -149,6 +149,52 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0060: framebuffer read paths through the BRAM output mux miss both clocks
+
+- Date: 2026-12-12
+- Project: ip/fb in designs/soc_i9 with FB=1 (takibi-lang/takibi #1628)
+- Found at: S3; Catchable at: S3 (no Cyclesim or Icarus stage models
+  routing delay)
+- Class: fmax
+- Symptom: nextpnr (pinned toolchain): system clock 45.68 MHz (target 50),
+  pixel clock 59.18 MHz (target 125). 94 DP16KD, 10827 TRELLIS_COMB.
+- Cause: each byte lane of the pixel memory is 19 DP16KD; Yosys muxes
+  their outputs in LUTs after the block RAM's 5.6-5.8 ns clock-to-out.
+  Pixel side: RAM output -> 19-way mux -> nibble select -> register in one
+  8 ns cycle (critical path 16.9 ns, 3.9 ns of it one route across the
+  die). System side: RAM output -> 19-way mux -> read data -> the core's
+  load alignment -> register file write (21.9 ns). The design proposal had
+  flagged the pixel-side mux as the timing risk.
+- Fix: not yet. Planned: build the pixel memory as explicit 2048-word
+  blocks in Hardcaml with a register after each block's pixel port and a
+  pipelined mux (the five-clock pixel window has room: address, block
+  out, mux, colour, sample), and a second read cycle on the CPU side
+  (Soc_top already answers the boot ROM a cycle later).
+- Regression: the FB=1 soc_i9 build's resources/timing check (make
+  FB=1 -C designs/soc_i9 BUILD=build-fb).
+
+### B-0059: Framebuffer's pixel callback crossed the dvi_tx module boundary
+
+- Date: 2026-12-12
+- Project: ip/fb (framebuffer, takibi-lang/takibi #1628)
+- Found at: S0 (elaboration, first FB=1 soc_i9 Verilog generation);
+  Catchable at: S0
+- Class: RTL structure
+- Symptom: `FB=1 make -C designs/soc_i9` failed generating soc_board.v:
+  "Input port names are not unique (circuit_name dvi_tx) (repeated
+  (clear clock))". Every S1 test had passed.
+- Cause: Framebuffer instantiated Dvi_tx.hierarchical with a [pixel]
+  callback that reads Framebuffer's own signals (palette, CTRL, the RAM's
+  pixel port, both domains' clock and clear). In a hierarchical
+  elaboration those become extra inputs of module dvi_tx, and the outer
+  clock/clear names clash with dvi_tx's own ports. The S1 tests built the
+  design with flatten_design:true, where no module boundary exists.
+  designs/dvi_i9's callback reads only x, so it never met this.
+- Fix: Framebuffer uses Dvi_tx.create (flat inside module framebuffer).
+- Regression: "framebuffer elaborates hierarchically" (ip/fb/test)
+  generates the Verilog with flatten_design:false; with the old code it
+  raises the same error.
+
 ### B-0058: openFPGALoader v1.2.0 silently drops a flash write under BP=7
 
 - Date: 2026-12-10

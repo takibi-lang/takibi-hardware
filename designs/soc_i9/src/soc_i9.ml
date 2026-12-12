@@ -25,7 +25,14 @@
 
    LED (active low): blinks slowly while the SDRAM initialises or the
    boot ROM runs, steady on once the core has run in S-mode... kept
-   simple: on = SDRAM initialised, fast blink = the core halted. *)
+   simple: on = SDRAM initialised, fast blink = the core halted.
+
+   FB=1 (environment, at generation time; takibi #1628): the framebuffer
+   (Soc_top.Config.framebuffer) with a second PLL making the 125 MHz DVI
+   clock from the same oscillator, held in reset until that PLL locks, and
+   the TMDS lanes on gpdi_dp/gpdi_dn through ODDRX1F as in designs/dvi_i9.
+   rtl/top.v connects them under `define FB. Without FB the ports are
+   zero and unconnected. *)
 open! Base
 open! Hardcaml
 open Signal
@@ -42,6 +49,8 @@ let clock_in_phase = is_experiment "sdram-clk"
 
 (* HARTS=2 (environment, at generation time): two cores (#9); the boot
    ROM, device tree and kernel must be the two-hart ones. *)
+let framebuffer = Option.equal String.equal (Sys.getenv "FB") (Some "1")
+let pixel_clock_mhz = 125
 let harts = Option.value_map (Sys.getenv "HARTS") ~default:1 ~f:Int.of_string
 
 let config ~boot_rom =
@@ -56,7 +65,7 @@ let config ~boot_rom =
         ()
   ; tlb_entries = 8
   ; harts
-  ; framebuffer = false
+  ; framebuffer
   }
 ;;
 
@@ -85,6 +94,8 @@ module O = struct
     ; sdram_we_n : 'a
     ; sdram_dq_out : 'a [@bits 32]
     ; sdram_dq_oe : 'a
+    ; gpdi_dp : 'a [@bits 4] (* FB=1 only *)
+    ; gpdi_dn : 'a [@bits 4]
     }
   [@@deriving hardcaml]
 end
@@ -92,7 +103,8 @@ end
 (* Registers without a reset (power-up values for the generator). *)
 let no_reset =
   [ "blink"; "pll_lock_meta"; "pll_lock_sync"; "led_q" ]
-  @ if capture_rising then [] else [ "sdram_dq_capture" ]
+  @ (if capture_rising then [] else [ "sdram_dq_capture" ])
+  @ if framebuffer then [ "pix_lock_meta"; "pix_lock_sync" ] else []
 
 let create ~boot_rom scope (i : _ I.t) =
   let clock, locked = Ecp5.Pll.create ~fin_mhz:osc_mhz ~fout_mhz:clock_mhz ~clkin:i.clock in
@@ -107,6 +119,19 @@ let create ~boot_rom scope (i : _ I.t) =
     then i.sdram_dq_in
     else reg (Reg_spec.override (Reg_spec.create ~clock ()) ~clock_edge:Falling) i.sdram_dq_in
   in
+  let pixel_clock, pixel_clear =
+    if framebuffer
+    then (
+      let pclk, plocked =
+        Ecp5.Pll.create ~fin_mhz:osc_mhz ~fout_mhz:pixel_clock_mhz ~clkin:i.clock
+      in
+      let pclk = pclk -- "pixel_clock" in
+      let pfree = Reg_spec.create ~clock:pclk () in
+      let%hw pix_lock_meta = reg pfree plocked in
+      let%hw pix_lock_sync = reg pfree pix_lock_meta in
+      pclk, ~:pix_lock_sync)
+    else gnd, gnd
+  in
   let soc =
     Soc.Soc_top.hierarchical
       (config ~boot_rom)
@@ -116,9 +141,22 @@ let create ~boot_rom scope (i : _ I.t) =
       ; uart_rx = i.uart_rx
       ; flash_miso = i.flash_miso
       ; sdram_dq_in = sdram_dq_capture
-      ; pixel_clock = gnd
-      ; pixel_clear = gnd
+      ; pixel_clock
+      ; pixel_clear
       }
+  in
+  let lanes polarity =
+    if not framebuffer
+    then zero 4
+    else
+      concat_lsb
+        (List.init 4 ~f:(fun k ->
+           let d b = if polarity then b.:(k) else ~:(b.:(k)) in
+           Ecp5.Prims.oddr_named
+             ~instance:(Printf.sprintf "tmds_oddr_%s%d" (if polarity then "p" else "n") k)
+             ~clock:pixel_clock
+             ~d0:(d soc.dvi_d0)
+             ~d1:(d soc.dvi_d1)))
   in
   let led =
     mux2 soc.core.halted blink.:(21) (mux2 soc.sdram_ready vdd (msb blink))
@@ -139,6 +177,8 @@ let create ~boot_rom scope (i : _ I.t) =
   ; sdram_we_n = soc.sdram_cmd.:(0)
   ; sdram_dq_out = soc.sdram_dq_out
   ; sdram_dq_oe = soc.sdram_dq_oe
+  ; gpdi_dp = lanes true
+  ; gpdi_dn = lanes false
   }
 ;;
 

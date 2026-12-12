@@ -1,0 +1,19 @@
+# The framebuffer's HDMI pins for FB=1 (takibi #1628), added to
+# colorlight_i9.lpf: the ext board's HDMI connector, as designs/dvi_i9
+# (pins from wuxx/Colorlight-FPGA-Projects 5042201f, i5-v6.0 HDMI block).
+LOCATE COMP "gpdi_dp[0]" SITE "G19";
+LOCATE COMP "gpdi_dn[0]" SITE "H20";
+LOCATE COMP "gpdi_dp[1]" SITE "E20";
+LOCATE COMP "gpdi_dn[1]" SITE "F19";
+LOCATE COMP "gpdi_dp[2]" SITE "C20";
+LOCATE COMP "gpdi_dn[2]" SITE "D19";
+LOCATE COMP "gpdi_dp[3]" SITE "J19";
+LOCATE COMP "gpdi_dn[3]" SITE "K19";
+IOBUF PORT "gpdi_dp[0]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dn[0]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dp[1]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dn[1]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dp[2]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dn[2]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dp[3]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "gpdi_dn[3]" IO_TYPE=LVCMOS33 DRIVE=4;

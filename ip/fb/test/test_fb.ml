@@ -85,6 +85,28 @@ let%expect_test "takibi rendering" =
     |}]
 ;;
 
+(* B-0059: the framebuffer elaborated with its module boundaries (as the
+   SoC's Verilog generator does), not flattened as in the simulations
+   below; prints the modules of the generated Verilog. *)
+let%expect_test "framebuffer elaborates hierarchically" =
+  let module Circ = Circuit.With_interface (Fb.Framebuffer.I) (Fb.Framebuffer.O) in
+  let scope = Scope.create ~flatten_design:false () in
+  let circuit = Circ.create_exn ~name:"fb_top" (Fb.Framebuffer.hierarchical scope) in
+  let buffer = Buffer.create 65536 in
+  Rtl.output
+    ~database:(Scope.circuit_database scope)
+    ~output_mode:(To_buffer buffer)
+    Verilog
+    circuit;
+  let modules =
+    String.split_lines (Buffer.contents buffer)
+    |> List.filter_map ~f:(fun l -> String.chop_prefix l ~prefix:"module ")
+    |> List.map ~f:(fun l -> String.strip (List.hd_exn (String.split l ~on:'(')))
+  in
+  printf "%s\n" (String.concat ~sep:" " (List.sort modules ~compare:String.compare));
+  [%expect {| fb_top framebuffer tmds video_timing |}]
+;;
+
 type bus =
   { sim : (Bits.t ref Fb.Framebuffer.I.t, Bits.t ref Fb.Framebuffer.O.t) Cyclesim.t
   ; i : Bits.t ref Fb.Framebuffer.I.t

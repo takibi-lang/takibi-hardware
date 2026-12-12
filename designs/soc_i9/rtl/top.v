@@ -2,7 +2,8 @@
 // shell around the generated module soc_board, for what HardCaml cannot
 // express: the bidirectional SDRAM data pins (ECP5 BB) and USRMCLK, which
 // drives the configuration clock pin (the SPI flash's SCK) from user logic
-// and has no outputs. Nothing else belongs here.
+// and has no outputs. Nothing else belongs here. With FB defined (make
+// FB=1, takibi #1628) it also passes the framebuffer's TMDS pins through.
 module top (
     input  wire        clock,
     input  wire        uart_rx,
@@ -18,6 +19,11 @@ module top (
     output wire        sdram_cas_n,
     output wire        sdram_we_n,
     inout  wire [31:0] sdram_dq
+`ifdef FB
+    ,
+    output wire [3:0]  gpdi_dp,
+    output wire [3:0]  gpdi_dn
+`endif
 );
     wire [31:0] dq_in;
     wire [31:0] dq_out;
@@ -50,6 +56,13 @@ module top (
         .sdram_cas_n(sdram_cas_n),
         .sdram_we_n(sdram_we_n),
         .sdram_dq_out(dq_out),
-        .sdram_dq_oe(dq_oe)
+        .sdram_dq_oe(dq_oe),
+`ifdef FB
+        .gpdi_dp(gpdi_dp),
+        .gpdi_dn(gpdi_dn)
+`else
+        .gpdi_dp(),
+        .gpdi_dn()
+`endif
     );
 endmodule

@@ -22,14 +22,20 @@ LINUX    ?= $(ROOT)/build/linux
 FLASH_IMAGE ?= $(BUILD)/flash.bin
 HWSRCS   := $(shell find src bin rtl $(ROOT)/ip $(ROOT)/models -name '*.ml' -o -name dune -o -name '*.v' 2>/dev/null)
 LPF      := colorlight_i9.lpf
+# FB=1: the framebuffer (takibi #1628): its HDMI pins and `define FB in
+# rtl/top.v; use another BUILD directory, e.g. FB=1 make BUILD=build-fb
+FB_LPF   := $(if $(filter 1,$(FB)),--lpf colorlight_i9_fb.lpf)
+FB_DEFINE := $(if $(filter 1,$(FB)),-DFB)
 CLOCK_MHZ = $$($(EXE) clock-mhz)
-PNR      = nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF)
+PNR      = nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF) $(FB_LPF)
 # Raise deliberately and note why in HISTORY.md.
 # 14358 with two cores (HARTS=2, #9).
-MAX_LC   := $(if $(filter 2,$(HARTS)),16000,9000)
+# FB=1 (takibi #1628): 10827 measured on 2026-12-12 with one core.
+MAX_LC   := $(if $(filter 2,$(HARTS)),16000,$(if $(filter 1,$(FB)),12000,9000))
 # The boot ROM (Yosys infers a DP16KD for it), the cache: 16 for data and
 # 1 for the tags.
-EXPECT_BRAM := 18
+# FB=1 adds 76 for the pixel memory (4 byte lanes x 19).
+EXPECT_BRAM := $(if $(filter 1,$(FB)),94,18)
 FLASH_DTB := 0x200000
 FLASH_KERNEL := 0x210000
 FLASH_BYTES := 0x800000
@@ -45,9 +51,9 @@ $(BUILD)/soc_board.v: $(EXE) $(BOOT_BIN)
 	$(EXE) verilog $(BOOT_BIN) > $@
 
 $(BUILD)/top.json: $(BUILD)/soc_board.v rtl/top.v
-	yosys -q -l $(BUILD)/yosys.log -p 'read_verilog rtl/top.v $(BUILD)/soc_board.v; synth_ecp5 -top top -json $@'
+	yosys -q -l $(BUILD)/yosys.log -p 'read_verilog $(FB_DEFINE) rtl/top.v $(BUILD)/soc_board.v; synth_ecp5 -top top -json $@'
 
-$(BUILD)/top.config: $(BUILD)/top.json $(LPF)
+$(BUILD)/top.config: $(BUILD)/top.json $(LPF) colorlight_i9_fb.lpf
 	$(PNR) -l $(BUILD)/nextpnr.log --json $< --textcfg $@
 	@grep -m1 'TRELLIS_COMB:' $(BUILD)/nextpnr.log
 	@grep -m1 'DP16KD:' $(BUILD)/nextpnr.log

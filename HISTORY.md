@@ -3,6 +3,22 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-12: framebuffer S2 and S3 (takibi #1628)
+
+- S2: make fb-sim runs the generated framebuffer Verilog in Icarus with
+  the SoC clock at 50 MHz and the pixel clock at 125 MHz (ip/fb/sim:
+  tb_fb.v drives the bus and records the lanes, fb_sim.exe decodes them
+  with Dvi_bench): frame 0 black and frame 1 the image, 307200 pixels
+  each, 0 errors; the flipped nibble order gives 288122 errors. 2.5 min.
+- FB=1 for designs/soc_i9: a second EHXPLLL (125 MHz), the lanes through
+  ODDRX1F on the HDMI pins (colorlight_i9_fb.lpf, `define FB in
+  rtl/top.v). B-0059: the first FB=1 generation failed (dvi_tx port name
+  clash under hierarchy); fixed, with a hierarchical elaboration test.
+- S3 with FB=1 (pinned toolchain): 94 DP16KD (estimate was 94), 2
+  EHXPLLL, 10827 TRELLIS_COMB; timing fails: 45.68 MHz system (50), 59.18
+  MHz pixel (125), both through the 19-block BRAM output mux (B-0060,
+  open). FB=0 is unchanged.
+
 ## 2026-12-11: framebuffer with palette and DVI scanout (takibi #1628, stage 1)
 
 - New ip/fb: Fb_contract (region bases, register offsets, fields, reset

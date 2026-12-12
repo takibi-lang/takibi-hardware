@@ -193,8 +193,12 @@ let create ?(geometry = C.stage1) scope (i : _ I.t) =
     ; blue = mux2 ctrl_test bars.blue b
     }
   in
+  (* Dvi_tx.create, not .hierarchical: [pixel] reads this module's
+     signals (palette, CTRL, the RAM's pixel port), which a separate dvi_tx
+     module would take as extra inputs; their names (clock, clear) clash
+     with its own ports (B-0059). *)
   let tx =
-    Dvi.Dvi_tx.hierarchical
+    Dvi.Dvi_tx.create
       ~mode
       ~pixel
       scope

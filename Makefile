@@ -4,6 +4,8 @@
 #   make test       stage 1: Cyclesim and model tests (dune test), seconds
 #   make verilate   stage 2: the same benches on Verilator, tens of seconds
 #   make synth      stage 3: Yosys + nextpnr for every board project
+#   make fb-sim     the framebuffer's Verilog in Icarus at the real 50/125 MHz
+#                   clock ratio, decoded frames against the model (in ci)
 #   make board-sim  the generated iCEstick Verilog, firmware and UART at pin
 #                   level in Icarus Verilog (catches board-top problems);
 #                   board-sim-i9 does the same for the i9 (slow, in ci)
@@ -76,6 +78,17 @@ synth:
 board-sim:
 	$(MAKE) --no-print-directory -C designs/mcu board-sim
 
+# S2 of the framebuffer (takibi #1628): the generated Verilog in Icarus with
+# the SoC clock at 50 MHz and the pixel clock at 125 MHz (ip/fb/sim); two
+# decoded frames against Fb_model, and the flipped nibble order must fail.
+fb-sim:
+	dune build ./ip/fb/sim/fb_sim.exe
+	@mkdir -p build/fb_sim
+	_build/default/ip/fb/sim/fb_sim.exe verilog > build/fb_sim/fb_top.v
+	iverilog -g2012 -DTRACE='"build/fb_sim/trace.txt"' -o build/fb_sim/tb.vvp ip/fb/sim/tb_fb.v build/fb_sim/fb_top.v
+	vvp -n build/fb_sim/tb.vvp > build/fb_sim/vvp.log
+	_build/default/ip/fb/sim/fb_sim.exe check build/fb_sim/trace.txt
+
 # Post-synthesis stage (#20); the second run is its negative test: with
 # every LUT complemented the bench must fail.
 NETLIST_EXE := _build/default/ip/mcu/netlist/main.exe
@@ -115,7 +128,7 @@ names:
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p names || exit 1; done
 	@$(MAKE) --no-print-directory -C designs/soc_i9 names
 
-ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names icebram-check ecpbram-check
+ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names icebram-check ecpbram-check
 
 dvi-i9-prog:
 	$(MAKE) --no-print-directory -C designs/dvi_i9 prog
@@ -177,4 +190,4 @@ clean:
 	dune clean
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p clean; done
 
-.PHONY: dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth names ci clean
+.PHONY: fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth names ci clean

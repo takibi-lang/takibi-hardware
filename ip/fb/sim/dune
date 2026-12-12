@@ -1,0 +1,6 @@
+; S2 of the framebuffer at the real clock ratio (Icarus, tb_fb.v); see
+; fb_sim.ml and the root Makefile's fb-sim target.
+
+(executable
+ (name fb_sim)
+ (libraries fb dvi dvi_bench hardcaml stdio))
