@@ -814,6 +814,9 @@ let step t : (retire, trap) result =
 (* The interrupt the machine would take now, if any: pending and enabled
    (mip & mie), globally enabled for its target mode, in the priority
    order MEI, MSI, MTI, SEI, SSI, STI. *)
+(* SSIP set by the ACLINT SSWI device (#37), between instructions. *)
+let set_ssip t = if t.s then t.mip_sw <- t.mip_sw lor 2
+
 let pending_interrupt t =
   if not t.zicsr
   then None

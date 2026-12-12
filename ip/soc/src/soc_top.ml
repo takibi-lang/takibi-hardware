@@ -125,6 +125,7 @@ let create (c : Config.t) scope (i : _ I.t) =
         ; mem_rvalid = mem_rvalid.(h)
         ; irq = irq.(h)
         ; seip = seip.(h)
+        ; ssip_set = gnd
         ; mtime
         ; snoop_valid = snoop_valid.(h)
         ; snoop_addr

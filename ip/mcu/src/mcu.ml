@@ -133,6 +133,7 @@ let create (config : Config.t) scope (i : _ I.t) =
       ; mem_rvalid = core_rvalid
       ; irq
       ; seip = gnd
+      ; ssip_set = gnd
       ; mtime = zero 64
       ; snoop_valid = gnd
       ; snoop_addr = zero 32

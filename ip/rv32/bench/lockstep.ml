@@ -171,8 +171,21 @@ let expected_interrupt t ~irq ~time =
    core's irq input in that cycle and [irq_fetch] the one in the Fetch
    cycle that started this instruction (where an interrupt would have been
    taken instead). *)
-let on_retire ?(irq = 0) ?(irq_fetch = 0) ?(time = 0) ?(time_fetch = 0) t (o : Bits.t ref Rv32.Core.O.t) =
+(* [ssip_pre]: an SSWI set landed in an earlier decision cycle of this
+   boundary, so the decision already saw it; [ssip_at]: one landed in the
+   decision cycle itself, so only the instruction sees it (#37). *)
+let on_retire
+  ?(irq = 0)
+  ?(irq_fetch = 0)
+  ?(time = 0)
+  ?(time_fetch = 0)
+  ?(ssip_pre = false)
+  ?(ssip_at = false)
+  t
+  (o : Bits.t ref Rv32.Core.O.t)
+  =
   let core = of_core o in
+  if ssip_pre then Machine.set_ssip t.model;
   (match core.trap, expected_interrupt t ~irq:irq_fetch ~time:time_fetch with
    | Some cause, expected when cause land 0x8000_0000 <> 0 ->
      if not (Option.equal Int.equal expected (Some (cause land 0x1f)))
@@ -187,6 +200,7 @@ let on_retire ?(irq = 0) ?(irq_fetch = 0) ?(time = 0) ?(time_fetch = 0) t (o : B
    | _, Some code ->
      fail t (Printf.sprintf "retire #%d: core missed interrupt %d" t.retired code)
    | _, None -> ());
+  if ssip_at then Machine.set_ssip t.model;
   (* the value the core loaded (also for an AMO with rd = x0) *)
   t.io_load_value <- Bits.to_int !(o.retire_load);
   t.mip <- mip_of_irq irq;

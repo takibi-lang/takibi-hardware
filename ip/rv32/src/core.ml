@@ -110,6 +110,10 @@ module I = struct
     ; mem_rvalid : 'a (* read data on mem_rdata *)
     ; irq : 'a [@bits 3] (* software, timer, external; Zicsr only *)
     ; seip : 'a (* supervisor external interrupt (PLIC); [~s] only *)
+    ; ssip_set : 'a
+      (* sets SSIP (ACLINT SSWI, #37); [~s] only. A pulse in any cycle is
+         held and lands in mip at the next interrupt decision cycle (the
+         [fetch] output), so SSIP only changes between instructions *)
     ; mtime : 'a [@bits 64]
       (* CLINT mtime: time/timeh and Sstc; [~s] only ("time" is a Verilog keyword) *)
     ; snoop_valid : 'a (* another core's write, as the bus grants it (#9) *)
@@ -383,6 +387,16 @@ let create
   let%hw_var mstatus_tw = Always.Variable.reg ~width:1 spec in
   let%hw_var mstatus_tsr = Always.Variable.reg ~width:1 spec in
   let%hw_var mip_sw = Always.Variable.reg ~width:12 spec in
+  (* mip.SSIP lives in its own register [ssip] (mip_sw's bit 1 is unused):
+     mip and sip writes set it as before, and a set from the SSWI device
+     (#37) sets it too, winning over a write in the same cycle. The set
+     input is registered ([ssip_in]; timing), held in [ssip_req] and lands
+     at the next interrupt decision cycle. With [ssip_set] tied to 0 the
+     set logic folds away and [ssip] is the old mip_sw bit 1, so the
+     interrupt decision sees no new logic. *)
+  let%hw ssip_in = reg spec i.ssip_set in
+  let%hw_var ssip_req = Always.Variable.reg ~width:1 spec in
+  let%hw_var ssip = Always.Variable.reg ~width:1 spec in
   let%hw_var medeleg = Always.Variable.reg ~width:16 spec in
   let%hw_var mideleg = Always.Variable.reg ~width:12 spec in
   let%hw_var mcounteren = Always.Variable.reg ~width:3 spec in
@@ -422,6 +436,7 @@ let create
       spread3 i.irq
       |: (uresize i.seip 3 @: zero 9)
       |: (mip_sw.value &: mux2 stce (of_int ~width:12 0x202) (of_int ~width:12 0x222))
+      |: (uresize ssip.value 11 @: zero 1)
       |: (uresize stip_sstc 7 @: zero 5)
   in
   (* The interrupt to take at this boundary: pending and enabled, enabled
@@ -873,7 +888,7 @@ let create
       if not s
       then []
       else
-        [ w 0x344 [ mip_sw <-- (v.:[11, 0] &: c12 0x222) ]
+        [ w 0x344 [ mip_sw <-- (v.:[11, 0] &: c12 0x220); ssip <-- v.:(1) ]
         ; w 0x302 [ medeleg <-- (v.:[15, 0] &: of_int ~width:16 0xb3ff) ]
         ; w 0x303 [ mideleg <-- (v.:[11, 0] &: c12 0x222) ]
         ; w 0x306 [ mcounteren <-- v.:[2, 0] ]
@@ -884,10 +899,7 @@ let create
             [ mie <-- (mie.value &: ~:(mideleg.value) |: (v.:[11, 0] &: mideleg.value)) ]
         ; w
             0x144
-            [ mip_sw
-              <-- (mip_sw.value &: c12 (lnot 2 land 0xfff)
-                   |: (v.:[11, 0] &: mideleg.value &: c12 2))
-            ]
+            [ ssip <-- (v.:(1) &: mideleg.value.:(1)) ]
         ; w 0x105 [ stvec <-- v.:[31, 2] @: zero 2 ]
         ; w 0x106 [ scounteren <-- v.:[2, 0] ]
         ; w 0x140 [ sscratch <-- v ]
@@ -1198,6 +1210,18 @@ let create
           ; reservation_pa <-- reservation_pa.value
           ; sm.set_next Execute
           ]
+      ; (if s
+         then (
+           let decide = sm.is Fetch |: overlapping.value in
+           proc
+             [ if_
+                 decide
+                 [ ssip_req <-- gnd
+                 ; when_ (ssip_req.value |: ssip_in) [ ssip <-- vdd ]
+                 ]
+                 [ when_ ssip_in [ ssip_req <-- vdd ] ]
+             ])
+         else proc [])
       ]);
   let%hw mem_addr =
     if s

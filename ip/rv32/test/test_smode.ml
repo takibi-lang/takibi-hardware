@@ -204,7 +204,11 @@ let random_irqs rng =
       if cycle >= start && cycle < start + len then acc lor v else acc)
 ;;
 
-let run_random ?(wait_states = false) ?dual_read ?fetch_overlap ?(programs = 300) ~seed () =
+(* SSWI set pulses (#37): about one cycle in [every], at cycles fixed by
+   [seed]. *)
+let ssip_pulses ~seed ~every c = Hashtbl.hash (seed, c) % every = 0
+
+let run_random ?(wait_states = false) ?dual_read ?fetch_overlap ?(programs = 300) ?ssip ~seed () =
   let rng = Random.State.make [| seed |] in
   let retired = ref 0
   and failures = ref 0 in
@@ -236,6 +240,7 @@ let run_random ?(wait_states = false) ?dual_read ?fetch_overlap ?(programs = 300
         ?wait_states:(if wait_states then Some (Random.State.make [| n |]) else None)
         ~irq
         ~time:(fun c -> c / divider)
+        ?ssip:(Option.map ssip ~f:(fun every -> ssip_pulses ~seed:(seed + n) ~every))
         ~base:Rv32i
         ~mem_bytes:4096
         ~max_cycles:200_000
@@ -277,6 +282,49 @@ let%expect_test "S/U modes: random programs in lockstep" =
     |}]
 ;;
 
+
+(* SSWI sets (#37) at random cycles, also inside multi-cycle
+   instructions and with wait states: SSIP lands between instructions, the
+   model takes the same S-mode software interrupts, and writes of mip/sip
+   clear it. *)
+let%expect_test "S/U modes: random programs with SSWI sets in lockstep" =
+  run_random ~ssip:200 ~seed:11 ();
+  run_random ~ssip:50 ~dual_read:true ~fetch_overlap:true ~seed:12 ();
+  run_random ~ssip:50 ~wait_states:true ~dual_read:true ~fetch_overlap:true ~seed:13 ();
+  [%expect {|
+    300 programs, 40731 instructions, 0 failures
+    entries: M:11 M:2 M:3 M:8 M:9 M:irq1 M:irq11 M:irq3 M:irq5 M:irq7 M:irq9 S:2 S:8 S:9 S:irq1 S:irq9
+    300 programs, 43325 instructions, 0 failures
+    entries: M:11 M:2 M:3 M:8 M:9 M:irq1 M:irq11 M:irq3 M:irq5 M:irq7 M:irq9 S:2 S:8 S:9 S:irq1 S:irq5 S:irq9
+    300 programs, 41415 instructions, 0 failures
+    entries: M:11 M:2 M:3 M:8 M:9 M:irq1 M:irq11 M:irq3 M:irq5 M:irq7 M:irq9 S:2 S:8 S:9 S:irq1 S:irq5 S:irq9
+    |}]
+;;
+
+(* Negative test: an SSWI set the checker is not told about. *)
+let%expect_test "lockstep detects a hidden SSWI set" =
+  let rng = Random.State.make [| 8 |] in
+  let detected = ref 0 in
+  for n = 1 to 100 do
+    let program = random_program rng ~length:60 in
+    let r =
+      H.run
+        ~zicsr:true
+        ~m:true
+        ~a:true
+        ~s:true
+        ~ssip:(ssip_pulses ~seed:n ~every:20)
+        ~tell_ssip:false
+        ~base:Rv32i
+        ~mem_bytes:4096
+        ~max_cycles:200_000
+        program
+    in
+    if Option.is_some r.mismatch then Int.incr detected
+  done;
+  printf "hidden SSWI sets detected in %d of 100 programs\n" !detected;
+  [%expect {| hidden SSWI sets detected in 45 of 100 programs |}]
+;;
 
 (* Negative test: the checker must notice when the core sees an SEIP pulse
    the checker is not told about. *)
