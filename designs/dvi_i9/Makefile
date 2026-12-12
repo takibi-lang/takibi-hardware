@@ -69,3 +69,5 @@ clean:
 	rm -rf $(BUILD)
 
 .PHONY: all fmax-seed resources names test verilate prog clean
+
+include $(ROOT)/mk/cdc.mk

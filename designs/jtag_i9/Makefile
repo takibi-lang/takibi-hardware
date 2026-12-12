@@ -18,8 +18,10 @@ $(BUILD)/top.v: $(EXE)
 	@mkdir -p $(BUILD)
 	$(EXE) > $@
 
-$(BUILD)/top.bit: $(BUILD)/top.v colorlight_i9.lpf
-	yosys -q -p 'synth_ecp5 -top top -json $(BUILD)/top.json' $<
+$(BUILD)/top.json: $(BUILD)/top.v
+	yosys -q -p 'synth_ecp5 -top top -json $@' $<
+
+$(BUILD)/top.bit: $(BUILD)/top.json colorlight_i9.lpf
 	nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --lpf colorlight_i9.lpf \
 	  --json $(BUILD)/top.json --textcfg $(BUILD)/top.config
 	ecppack --compress $(BUILD)/top.config $@
@@ -42,3 +44,5 @@ clean:
 	rm -rf $(BUILD)
 
 .PHONY: all names prog jtag-test clean
+
+include $(ROOT)/mk/cdc.mk

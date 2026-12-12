@@ -149,6 +149,28 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0061: framebuffer vblank status synchronised from a comparator, not a flop
+
+- Date: 2026-12-12
+- Project: ip/fb in designs/soc_i9 with FB=1 (takibi-lang/takibi #1628, takibi-hardware #46)
+- Found at: S3 (the new structural CDC check, `make cdc-check`, on the
+  first run against the FB=1 netlist); Catchable at: S3
+- Class: clocking
+- Symptom: cdc-check: `board.soc.framebuffer.vblank_s1 (DI): unsynchronised
+  crossing into clock board._33 from clock board._40[2]
+  [board.soc.framebuffer._165[5..8]] (logic before the synchroniser's
+  first flop)`. No simulation showed it: every clock in Cyclesim and
+  Icarus is an ideal edge, and no stage simulates a glitch.
+- Cause: STATUS.in_vblank was synchronised into the system clock from
+  `in_vblank = y >= height`, a comparator on the pixel-domain line
+  counter. While several counter bits change, the comparator can glitch,
+  and a glitch the first synchroniser flop catches is a false vblank one
+  system clock long.
+- Fix: the synchroniser takes `in_vblank_d`, the pixel-domain register of
+  the same signal (one pixel clock later, 40 ns of 1.4 ms vblank).
+- Regression: `make cdc-check` (the FB=1 netlist must pass; its planted
+  control `bad_unsync` in ip/cdc/test is the same shape).
+
 ### B-0060: framebuffer read paths through the BRAM output mux miss both clocks
 
 - Date: 2026-12-12

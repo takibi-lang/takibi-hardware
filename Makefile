@@ -98,6 +98,15 @@ fmax-seeds:
 	    { echo "fmax-seed failed: $$* (log $$log):" >&2; tail -n 20 $$log >&2; exit 255; }'
 	@echo "fmax-seeds: $(words $(SEEDS)) seed(s) per design"
 
+# cdc-check (issue #46): the structural clock-domain-crossing check on every
+# ECP5 design's synthesised netlist (ip/cdc), after its planted controls
+# (dune test ip/cdc) are refused. Synthesises what is missing.
+CDC_DESIGNS := designs/mcu_i9 designs/dvi_i9 designs/jtag_i9 designs/soc_i9
+cdc-check:
+	dune build @ip/cdc/runtest
+	@for p in $(CDC_DESIGNS); do echo "== $$p"; $(MAKE) --no-print-directory -C $$p cdc-check || exit 1; done
+	@echo "== designs/soc_i9 FB=1"; $(MAKE) --no-print-directory -C designs/soc_i9 FB=1 BUILD=build-fb cdc-check
+
 board-sim:
 	$(MAKE) --no-print-directory -C designs/mcu board-sim
 
@@ -151,7 +160,7 @@ names:
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p names || exit 1; done
 	@$(MAKE) --no-print-directory -C designs/soc_i9 names
 
-ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names icebram-check ecpbram-check
+ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check icebram-check ecpbram-check
 
 dvi-i9-prog:
 	$(MAKE) --no-print-directory -C designs/dvi_i9 prog

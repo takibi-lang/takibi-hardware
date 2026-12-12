@@ -109,6 +109,7 @@ Follows the usual HDL split between reusable IP and chip/board top levels
 | `ip/rv32/` | RV32I/RV32E core: ALU, immediate generator, decoder, multi-cycle core; lockstep bench |
 | `ip/dvi/` | DVI transmitter: TMDS encoder (with an OCaml reference model), 640x480 raster timing, colour bars, DDR lane serialiser; bench decodes the lanes |
 | `ip/fb/` | Framebuffer (640x480, 4 bpp indexed, BRAM) with palette and DVI scanout; `fb_contract.ml` is the register contract, `bin/contract.exe tkb` prints it for takibi |
+| `ip/cdc/` | Structural CDC check over Yosys ECP5 netlists (`make cdc-check`); `test/` holds its planted controls |
 | `ip/mcu/` | The MCU (core + RAM + UART + LEDs + counters) with a `Config.t`; `gen/` holds the board generators' shared code |
 | `designs/blink/` | LED blinker, the smallest end-to-end example |
 | `designs/hello/` | Prints "Hello, iCEstick!" over the UART |

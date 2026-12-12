@@ -251,8 +251,12 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
       }
   in
   tick <== tx.pixel_tick;
-  (* STATUS into the [clock] domain *)
-  let%hw vblank_s1 = reg sys in_vblank in
+  (* STATUS into the [clock] domain. The synchroniser takes the registered
+     [in_vblank_d], not [in_vblank]: that is a comparator on the line
+     counter, which can glitch while several counter bits change, and a
+     glitch caught by the first flop is a false vblank (#46, found by
+     cdc-check). *)
+  let%hw vblank_s1 = reg sys in_vblank_d in
   let%hw vblank_s2 = reg sys vblank_s1 in
   let%hw frame_s1 = reg sys frame_gray in
   let%hw frame_s2 = reg sys frame_s1 in

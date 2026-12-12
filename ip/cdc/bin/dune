@@ -1,0 +1,5 @@
+; cdc_check.exe NETLIST.json: the structural CDC check (#46); exit 1 on a
+; crossing outside the approved shapes.
+(executable
+ (name cdc_check)
+ (libraries cdc stdio))

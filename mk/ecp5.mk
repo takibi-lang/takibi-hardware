@@ -136,3 +136,5 @@ clean:
 	rm -rf $(BUILD)
 
 .PHONY: all fmax-seed resources ecpbram-check board-sim netlist-sim test verilate names prog flash clean
+
+include $(ROOT)/mk/cdc.mk

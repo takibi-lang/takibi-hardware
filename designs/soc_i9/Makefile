@@ -99,3 +99,8 @@ clean:
 	rm -rf $(BUILD)
 
 .PHONY: all fmax-seed resources names prog flash clean
+
+# The SDRAM data bus and the SPI flash MISO are sampled in the system
+# clock domain they are timed against (#46).
+CDC_IO_SYNC := sdram_dq flash_miso
+include $(ROOT)/mk/cdc.mk

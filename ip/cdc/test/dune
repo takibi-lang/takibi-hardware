@@ -1,0 +1,9 @@
+; The CDC check's planted controls (#46); they run Yosys.
+(library
+ (name cdc_test)
+ (inline_tests
+  ; re-run when a different Yosys is on PATH (scripts/with-toolchain.sh)
+  (deps %{bin:yosys}))
+ (libraries cdc hardcaml stdio)
+ (preprocess
+  (pps ppx_jane ppx_expect)))

@@ -1,0 +1,6 @@
+; Structural clock-domain-crossing check over Yosys ECP5 netlists (#46).
+(library
+ (name cdc)
+ (libraries base stdio jsonaf)
+ (preprocess
+  (pps ppx_jane)))
