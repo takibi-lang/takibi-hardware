@@ -152,10 +152,15 @@ let write b kind addr ?wmask wdata =
   idle b
 ;;
 
+(* Register reads answer in the next cycle, pixel memory reads a cycle
+   later (B-0060). *)
 let read b kind addr =
   request b ~kind ~addr ();
   Cyclesim.cycle b.sim;
   idle b;
+  (match kind with
+   | `Mem_read -> Cyclesim.cycle b.sim
+   | _ -> ());
   let v = Bits.to_int !(b.o.rdata) in
   Cyclesim.cycle b.sim;
   v

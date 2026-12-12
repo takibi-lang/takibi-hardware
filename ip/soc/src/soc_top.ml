@@ -348,9 +348,15 @@ let create (c : Config.t) scope (i : _ I.t) =
   let owner = reg spec ~enable:accepted_read target -- "read_owner" in
   let owner_hart = reg spec ~enable:accepted_read sel -- "read_owner_hart" in
   let device_read =
-    accepted_read &: ~:(is Target.sdram) &: ~:(is Target.flash) &: ~:(is Target.rom)
+    accepted_read
+    &: ~:(is Target.sdram)
+    &: ~:(is Target.flash)
+    &: ~:(is Target.rom)
+    &: ~:(is Target.fb_mem)
   in
-  let rom_read = accepted_read &: is Target.rom in
+  (* the boot ROM and the framebuffer's pixel memory answer a cycle later
+     (B-0060 for the latter) *)
+  let rom_read = accepted_read &: (is Target.rom |: is Target.fb_mem) in
   let device_rvalid =
     ((reg spec device_read -- "device_read_d")
      |: (reg spec (reg spec rom_read -- "rom_read_d") -- "rom_read_dd"))

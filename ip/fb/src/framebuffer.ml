@@ -5,16 +5,17 @@
    - [clock] (the SoC clock): two register-bus targets, the pixel memory
      ([mem_read]/[mem_write], byte offset in [addr], byte mask) and the
      control registers ([reg_read]/[reg_write], 32-bit accesses; a write
-     with a partial byte mask is ignored). Read data is registered and
-     valid in the cycle after the request, as on Soc.Regbus.
+     with a partial byte mask is ignored). Register read data is valid in
+     the cycle after the request, as on Soc.Regbus; pixel memory read data
+     a cycle later (B-0060; Soc_top waits for it as for the boot ROM).
    - [pixel_clock] (5x the pixel clock, Dvi.Dvi_tx's clock): the raster,
      the second read port of the pixel memory, the palette lookup and the
      TMDS lanes.
 
    Every offset, field and reset value comes from Fb_contract.
 
-   The pixel memory is four byte-wide RAMs (one per byte lane, so byte and
-   halfword writes need no read-modify-write); each has one port on
+   The pixel memory is 2048-word byte-wide RAMs (one per byte lane and
+   block, so byte and halfword writes need no read-modify-write); each has one port on
    [clock] that reads or writes and one read port on [pixel_clock].
 
    CTRL and PALETTE are written into shadow registers on [clock]; each
@@ -28,9 +29,10 @@
    counter as a Gray code through two flops.
 
    Pixel pipeline (in [pixel_clock] cycles after the raster counters move,
-   which happens once every five cycles): cycle 0 issues the word address,
-   cycle 1 has the word and registers the nibble, cycle 2 registers the
-   palette colour, and Dvi_tx samples the colour in cycle 4. *)
+   which happens once every five cycles): cycle 0 registers the word address,
+   cycle 1 reads the block RAMs, cycle 2 registers every block's word,
+   cycle 3 the block mux, and in cycle 4 the nibble's palette colour goes
+   straight into Dvi_tx's pixel registers (B-0060). *)
 open! Base
 open! Hardcaml
 open Signal
@@ -100,33 +102,58 @@ let create ?(geometry = C.stage1) scope (i : _ I.t) =
           +: uresize (srl x 3) word_bits)
          word_bits)
       (zero word_bits)
-    -- "pix_word"
+    -- "pix_word_c"
   in
-  let lanes =
-    List.init 4 ~f:(fun k ->
-      let q =
-        Ram.create
-          ~name:(Printf.sprintf "fb_mem_%d" k)
-          ~attributes:[ Rtl_attribute.create "no_rw_check" ]
-          ~collision_mode:Read_before_write
-          ~size:words
-          ~write_ports:
-            [| { write_clock = i.clock
-               ; write_address = cpu_word
-               ; write_enable = i.mem_write &: i.wmask.:(k) &: cpu_in_range
-               ; write_data = i.wdata.:[(8 * k) + 7, 8 * k]
-               }
-            |]
-          ~read_ports:
-            [| { read_clock = i.clock; read_address = cpu_word; read_enable = i.mem_read }
-             ; { read_clock = i.pixel_clock; read_address = pix_word; read_enable = vdd }
-            |]
-          ()
+  (* registered: the multiply-add would otherwise reach the block RAMs'
+     address pins in the same cycle (B-0060) *)
+  let%hw pix_word = reg pix pix_word in
+  (* B-0060: one 2048-word block RAM per byte lane and block, so that
+     every block's pixel-port output is registered next to it and the
+     19-way block mux gets a cycle of its own on both clocks. *)
+  let block_bits = 11 in
+  let blocks = (words + (1 lsl block_bits) - 1) lsr block_bits in
+  let cpu_block = cpu_word.:[word_bits - 1, block_bits]
+  and cpu_off = cpu_word.:[block_bits - 1, 0]
+  and pix_block = pix_word.:[word_bits - 1, block_bits]
+  and pix_off = pix_word.:[block_bits - 1, 0] in
+  let block_rams =
+    List.init blocks ~f:(fun b ->
+      let size = Int.min (1 lsl block_bits) (words - (b lsl block_bits)) in
+      let lanes =
+        List.init 4 ~f:(fun k ->
+          let q =
+            Ram.create
+              ~name:(Printf.sprintf "fb_mem_b%d_%d" b k)
+              ~attributes:[ Rtl_attribute.create "no_rw_check" ]
+              ~collision_mode:Read_before_write
+              ~size
+              ~write_ports:
+                [| { write_clock = i.clock
+                   ; write_address = cpu_off
+                   ; write_enable =
+                       i.mem_write &: i.wmask.:(k) &: cpu_in_range &: (cpu_block ==:. b)
+                   ; write_data = i.wdata.:[(8 * k) + 7, 8 * k]
+                   }
+                |]
+              ~read_ports:
+                [| { read_clock = i.clock; read_address = cpu_off; read_enable = i.mem_read }
+                 ; { read_clock = i.pixel_clock; read_address = pix_off; read_enable = vdd }
+                |]
+              ()
+          in
+          q.(0), q.(1))
       in
-      ( q.(0) -- Printf.sprintf "fb_mem_%d_cpu_q" k
-      , q.(1) -- Printf.sprintf "fb_mem_%d_pix_q" k ))
+      ( concat_lsb (List.map lanes ~f:fst) -- Printf.sprintf "fb_mem_b%d_cpu_q" b
+      , reg pix (concat_lsb (List.map lanes ~f:snd)) -- Printf.sprintf "fb_mem_b%d_pix_q" b ))
   in
-  let mem_rdata = concat_lsb (List.map lanes ~f:fst) in
+  (* [clock] side: the block mux registered; read data two cycles after
+     the request *)
+  let%hw cpu_block_d = reg sys ~enable:i.mem_read cpu_block in
+  let%hw mem_rdata = reg sys (mux cpu_block_d (List.map block_rams ~f:fst)) in
+  (* pixel side: cycle 1 registers each block's word, cycle 2 the block
+     mux *)
+  let%hw pix_block_d = reg pix pix_block in
+  let%hw pix_word_q = reg pix (mux pix_block_d (List.map block_rams ~f:snd)) in
   (* Control registers, [clock] side *)
   let off = i.addr.:[7, 0] in
   let at o = off ==:. o in
@@ -174,12 +201,11 @@ let create ?(geometry = C.stage1) scope (i : _ I.t) =
   ignore (frame.value -- "frame" : Signal.t);
   Always.(compile [ when_ vblank_start [ frame <-- frame.value +:. 1 ] ]);
   let%hw frame_gray = reg pix (frame.value ^: srl frame.value 1) in
-  (* Cycle 1: the word arrived; pick the nibble of x *)
-  let%hw sel = reg pix x.:[2, 0] in
-  let byte = mux sel.:[2, 1] (List.map lanes ~f:snd) in
-  let%hw index = reg pix (mux2 sel.:(0) byte.:[7, 4] byte.:[3, 0]) in
-  (* Cycle 2: the palette colour *)
-  let%hw colour = reg pix (mux index palette_pix) in
+  (* Cycle 4: the nibble of x (stable for the five clocks of a pixel)
+     and its palette colour, sampled by Dvi_tx at the end of the cycle *)
+  let byte = mux x.:[2, 1] (split_lsb ~part_width:8 pix_word_q) in
+  let index = mux2 x.:(0) byte.:[7, 4] byte.:[3, 0] in
+  let colour = mux index palette_pix in
   let bars = Dvi.Colour_bars.create ~h_active:g.width ~x in
   let ctrl_enable = field_slice "ctrl" "enable" ctrl_pix in
   let ctrl_test = field_slice "ctrl" "test" ctrl_pix in
@@ -230,9 +256,8 @@ let create ?(geometry = C.stage1) scope (i : _ I.t) =
         | name -> mux2 (at r.offset) (constant name) acc)
   in
   let reg_rdata = reg sys ~enable:i.reg_read read_value -- "reg_rdata" in
-  let%hw read_was_mem =
-    reg sys ~enable:(i.mem_read |: i.reg_read) i.mem_read
-  in
+  let%hw mem_read_d = reg sys i.mem_read in
+  let%hw read_was_mem = reg sys ~enable:(mem_read_d |: i.reg_read) mem_read_d in
   { O.rdata = mux2 read_was_mem mem_rdata reg_rdata
   ; d0 = tx.d0
   ; d1 = tx.d1

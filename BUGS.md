@@ -165,7 +165,17 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
   die). System side: RAM output -> 19-way mux -> read data -> the core's
   load alignment -> register file write (21.9 ns). The design proposal had
   flagged the pixel-side mux as the timing risk.
-- Fix: not yet. Planned: build the pixel memory as explicit 2048-word
+- Progress (2026-12-12): explicit 2048-word blocks with registered
+  block outputs, a registered block mux, a registered pixel address and a
+  second CPU read cycle: system 51.54 / 49.81 MHz (placement noise around
+  50), pixel 67.30 then 86.14 MHz. The remaining pixel path is palette
+  mux -> TMDS encoder (2.65 ns logic, 8.96 ns routing on a die whose
+  block RAMs are 87% used): logic that only changes every fifth clock but
+  is timed for one 8 ns cycle, which nextpnr cannot be told.
+- Proposed next step: run the pixel logic (raster, memory read, palette,
+  TMDS encoders) on a real 25 MHz clock from the same PLL and keep only
+  the shift registers at 125 MHz, instead of a 1-in-5 enable.
+- Original plan: build the pixel memory as explicit 2048-word
   blocks in Hardcaml with a register after each block's pixel port and a
   pipelined mux (the five-clock pixel window has room: address, block
   out, mux, colour, sample), and a second read cycle on the CPU side
