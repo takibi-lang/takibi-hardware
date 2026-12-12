@@ -30,7 +30,7 @@ CLOCK_MHZ = $$($(EXE) clock-mhz)
 PNR      = nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF) $(FB_LPF)
 # Raise deliberately and note why in HISTORY.md.
 # 14358 with two cores (HARTS=2, #9).
-# FB=1 (takibi #1628): 10827 measured on 2026-12-12 with one core.
+# FB=1 (takibi #1628): 10511 measured on 2026-12-12 with one core.
 MAX_LC   := $(if $(filter 2,$(HARTS)),16000,$(if $(filter 1,$(FB)),12000,9000))
 # The boot ROM (Yosys infers a DP16KD for it), the cache: 16 for data and
 # 1 for the tags.

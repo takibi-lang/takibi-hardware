@@ -172,7 +172,18 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
   mux -> TMDS encoder (2.65 ns logic, 8.96 ns routing on a die whose
   block RAMs are 87% used): logic that only changes every fifth clock but
   is timed for one 8 ns cycle, which nextpnr cannot be told.
-- Proposed next step: run the pixel logic (raster, memory read, palette,
+- Fix (2026-12-12, maintainer choice (a) via the takibi coordinator):
+  Dvi_tx gains a [`Clock] pixel domain: raster, pixel source and TMDS
+  encoders on a real 25 MHz pixel clock (CLKOS of the same PLL as the
+  125 MHz bit clock, Ecp5.Pll.create_full), only the phase counter and
+  shift registers on the bit clock. The framebuffer's pixel side runs one
+  pixel per clock with a 4-period pipeline (Dvi_tx delays de and syncs to
+  match, [pixel_latency]); [`Enable] keeps the one-clock form for Cyclesim
+  and designs/dvi_i9. Result, pinned toolchain: system 50.41 MHz (50),
+  pixel 82.54 MHz (25), bit 283.93 MHz (125); 94 DP16KD, 10511
+  TRELLIS_COMB. The system clock's critical path is now in the core and
+  cache, not the framebuffer, so no extra CPU-side register was added.
+- Earlier proposed next step: run the pixel logic (raster, memory read, palette,
   TMDS encoders) on a real 25 MHz clock from the same PLL and keep only
   the shift registers at 125 MHz, instead of a 1-in-5 enable.
 - Original plan: build the pixel memory as explicit 2048-word

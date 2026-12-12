@@ -59,7 +59,7 @@ let create scope (i : _ I.t) =
     ignore (y : Signal.t);
     Dvi.Colour_bars.create ~h_active:mode.h_active ~x
   in
-  let tx = Dvi.Dvi_tx.hierarchical ~mode ~pixel scope { Dvi.Dvi_tx.I.clock; clear } in
+  let tx = Dvi.Dvi_tx.hierarchical ~mode ~pixel scope { Dvi.Dvi_tx.I.clock; clear; pixel_clock = clock; pixel_clear = clear } in
   let lane polarity k =
     let d b = if polarity then b.:(k) else ~:(b.:(k)) in
     Ecp5.Prims.oddr_named

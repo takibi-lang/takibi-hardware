@@ -8,9 +8,12 @@
      with a partial byte mask is ignored). Register read data is valid in
      the cycle after the request, as on Soc.Regbus; pixel memory read data
      a cycle later (B-0060; Soc_top waits for it as for the boot ROM).
-   - [pixel_clock] (5x the pixel clock, Dvi.Dvi_tx's clock): the raster,
-     the second read port of the pixel memory, the palette lookup and the
-     TMDS lanes.
+   - [pixel_clock] (25 MHz) with [bit_clock] (125 MHz, the TMDS shift
+     registers), as Dvi.Dvi_tx's [`Clock] pixel domain: the raster, the
+     second read port of the pixel memory, the palette lookup and the
+     encoders, one pixel per clock (B-0060). With [`Enable] (Cyclesim,
+     which has one clock) the pixel side instead advances one bit clock in
+     five, and [pixel_clock] must be the same clock as [bit_clock].
 
    Every offset, field and reset value comes from Fb_contract.
 
@@ -28,11 +31,9 @@
    STATUS crosses the other way: IN_VBLANK through two flops, the frame
    counter as a Gray code through two flops.
 
-   Pixel pipeline (in [pixel_clock] cycles after the raster counters move,
-   which happens once every five cycles): cycle 0 registers the word address,
-   cycle 1 reads the block RAMs, cycle 2 registers every block's word,
-   cycle 3 the block mux, and in cycle 4 the nibble's palette colour goes
-   straight into Dvi_tx's pixel registers (B-0060). *)
+   Pixel pipeline: [pixel_latency] pixel periods from the raster position
+   to the colour (see the pixel side below); Dvi_tx delays de and the
+   syncs to match. *)
 open! Base
 open! Hardcaml
 open Signal
@@ -51,6 +52,8 @@ module I = struct
     ; wmask : 'a [@bits 4]
     ; pixel_clock : 'a
     ; pixel_clear : 'a
+    ; bit_clock : 'a (* 5x pixel_clock, from the same PLL *)
+    ; bit_clear : 'a
     }
   [@@deriving hardcaml]
 end
@@ -75,13 +78,19 @@ let gray_to_binary g =
        reduce ~f:( ^: ) (List.init (n - i) ~f:(fun j -> g.:(i + j)))))
 ;;
 
-let create ?(geometry = C.stage1) scope (i : _ I.t) =
+let pixel_latency = 4
+
+let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
   let ( -- ) = Scope.naming scope in
   let g = geometry in
   assert (g.format = C.format_indexed4_le);
   assert (g.width = mode.h_active && g.height = mode.v_active);
   let sys = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
   let pix = Reg_spec.create ~clock:i.pixel_clock ~clear:i.pixel_clear () in
+  (* The pixel side's enable: Dvi_tx's [pixel_tick] (every pixel clock
+     with [`Clock], one bit clock in five with [`Enable]) *)
+  let tick = wire 1 in
+  let preg ?(enable = vdd) ?spec s = reg (Option.value spec ~default:pix) ~enable:(tick &: enable) s in
   let reg_to spec w v = Reg_spec.override spec ~clear_to:(of_int ~width:w v) in
   (* Pixel memory *)
   let words = C.size g / 4 in
@@ -106,7 +115,7 @@ let create ?(geometry = C.stage1) scope (i : _ I.t) =
   in
   (* registered: the multiply-add would otherwise reach the block RAMs'
      address pins in the same cycle (B-0060) *)
-  let%hw pix_word = reg pix pix_word in
+  let%hw pix_word = preg pix_word in
   (* B-0060: one 2048-word block RAM per byte lane and block, so that
      every block's pixel-port output is registered next to it and the
      19-way block mux gets a cycle of its own on both clocks. *)
@@ -137,23 +146,26 @@ let create ?(geometry = C.stage1) scope (i : _ I.t) =
                 |]
               ~read_ports:
                 [| { read_clock = i.clock; read_address = cpu_off; read_enable = i.mem_read }
-                 ; { read_clock = i.pixel_clock; read_address = pix_off; read_enable = vdd }
+                 ; { read_clock = i.pixel_clock; read_address = pix_off; read_enable = tick }
                 |]
               ()
           in
           q.(0), q.(1))
       in
       ( concat_lsb (List.map lanes ~f:fst) -- Printf.sprintf "fb_mem_b%d_cpu_q" b
-      , reg pix (concat_lsb (List.map lanes ~f:snd)) -- Printf.sprintf "fb_mem_b%d_pix_q" b ))
+      , preg (concat_lsb (List.map lanes ~f:snd)) -- Printf.sprintf "fb_mem_b%d_pix_q" b ))
   in
   (* [clock] side: the block mux registered; read data two cycles after
      the request *)
   let%hw cpu_block_d = reg sys ~enable:i.mem_read cpu_block in
   let%hw mem_rdata = reg sys (mux cpu_block_d (List.map block_rams ~f:fst)) in
-  (* pixel side: cycle 1 registers each block's word, cycle 2 the block
-     mux *)
-  let%hw pix_block_d = reg pix pix_block in
-  let%hw pix_word_q = reg pix (mux pix_block_d (List.map block_rams ~f:snd)) in
+  (* pixel side, in pixel periods after (x, y): 1 the word address, 2 the
+     block RAMs' words, 3 each block's word registered, 4 the block mux
+     registered; then the nibble's palette colour goes into Dvi_tx's pixel
+     registers ([pixel_latency] = 4) *)
+  let%hw pix_block_d1 = preg pix_block in
+  let%hw pix_block_d2 = preg pix_block_d1 in
+  let%hw pix_word_q = preg (mux pix_block_d2 (List.map block_rams ~f:snd)) in
   (* Control registers, [clock] side *)
   let off = i.addr.:[7, 0] in
   let at o = off ==:. o in
@@ -183,30 +195,32 @@ let create ?(geometry = C.stage1) scope (i : _ I.t) =
   Always.(compile [ when_ any_shadow_write [ req <-- ~:(req.value) ] ]);
   (* Pixel side: copy at the start of vertical blank *)
   let%hw in_vblank = y >=:. g.height in
-  let%hw in_vblank_d = reg pix in_vblank in
+  let%hw in_vblank_d = preg in_vblank in
   let%hw vblank_start = in_vblank &: ~:in_vblank_d in
-  let%hw req_s1 = reg pix req.value in
-  let%hw req_s2 = reg pix req_s1 in
+  let%hw req_s1 = preg req.value in
+  let%hw req_s2 = preg req_s1 in
   let ack = Always.Variable.reg ~width:1 pix in
   ignore (ack.value -- "ack" : Signal.t);
   let%hw take = vblank_start &: (req_s2 <>: ack.value) in
-  let ctrl_pix = reg pix ~enable:take ctrl_sys -- "ctrl_pix" in
+  let ctrl_pix = preg ~enable:take ctrl_sys -- "ctrl_pix" in
   let palette_pix =
     List.mapi palette_sys ~f:(fun k s ->
-      reg (reg_to pix 24 C.default_palette.(k)) ~enable:take s
+      preg ~spec:(reg_to pix 24 C.default_palette.(k)) ~enable:take s
       -- Printf.sprintf "palette_pix_%d" k)
   in
-  Always.(compile [ when_ take [ ack <-- req_s2 ] ]);
+  Always.(compile [ when_ (tick &: take) [ ack <-- req_s2 ] ]);
   let frame = Always.Variable.reg ~width:16 pix in
   ignore (frame.value -- "frame" : Signal.t);
-  Always.(compile [ when_ vblank_start [ frame <-- frame.value +:. 1 ] ]);
-  let%hw frame_gray = reg pix (frame.value ^: srl frame.value 1) in
-  (* Cycle 4: the nibble of x (stable for the five clocks of a pixel)
-     and its palette colour, sampled by Dvi_tx at the end of the cycle *)
-  let byte = mux x.:[2, 1] (split_lsb ~part_width:8 pix_word_q) in
-  let index = mux2 x.:(0) byte.:[7, 4] byte.:[3, 0] in
+  Always.(compile [ when_ (tick &: vblank_start) [ frame <-- frame.value +:. 1 ] ]);
+  let%hw frame_gray = preg (frame.value ^: srl frame.value 1) in
+  let x4 =
+    List.fold (List.range 0 pixel_latency) ~init:x ~f:(fun s k ->
+      preg s -- Printf.sprintf "x_d%d" (k + 1))
+  in
+  let byte = mux x4.:[2, 1] (split_lsb ~part_width:8 pix_word_q) in
+  let index = mux2 x4.:(0) byte.:[7, 4] byte.:[3, 0] in
   let colour = mux index palette_pix in
-  let bars = Dvi.Colour_bars.create ~h_active:g.width ~x in
+  let bars = Dvi.Colour_bars.create ~h_active:g.width ~x:x4 in
   let ctrl_enable = field_slice "ctrl" "enable" ctrl_pix in
   let ctrl_test = field_slice "ctrl" "test" ctrl_pix in
   let rgb_of c = c.:[23, 16], c.:[15, 8], c.:[7, 0] in
@@ -225,11 +239,18 @@ let create ?(geometry = C.stage1) scope (i : _ I.t) =
      with its own ports (B-0059). *)
   let tx =
     Dvi.Dvi_tx.create
+      ~pixel_latency
+      ~pixel_domain
       ~mode
       ~pixel
       scope
-      { Dvi.Dvi_tx.I.clock = i.pixel_clock; clear = i.pixel_clear }
+      { Dvi.Dvi_tx.I.clock = i.bit_clock
+      ; clear = i.bit_clear
+      ; pixel_clock = i.pixel_clock
+      ; pixel_clear = i.pixel_clear
+      }
   in
+  tick <== tx.pixel_tick;
   (* STATUS into the [clock] domain *)
   let%hw vblank_s1 = reg sys in_vblank in
   let%hw vblank_s2 = reg sys vblank_s1 in
@@ -265,7 +286,7 @@ let create ?(geometry = C.stage1) scope (i : _ I.t) =
   }
 ;;
 
-let hierarchical ?geometry scope i =
+let hierarchical ?geometry ?pixel_domain scope i =
   let module H = Hierarchy.In_scope (I) (O) in
-  H.hierarchical ~scope ~name:"framebuffer" (create ?geometry) i
+  H.hierarchical ~scope ~name:"framebuffer" (create ?geometry ?pixel_domain) i
 ;;

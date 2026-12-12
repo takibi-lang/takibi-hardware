@@ -33,9 +33,17 @@ let settings ~fin_mhz ~fout_mhz =
   | None -> Printf.failwithf "PLL: cannot make %d MHz from %d MHz" fout_mhz fin_mhz ()
 ;;
 
-(* Returns the output clock and the (asynchronous) lock flag. *)
-let create ~fin_mhz ~fout_mhz ~clkin =
+(* Returns the output clock, the secondary output (CLKOS, [fos_mhz], from
+   the same VCO, so its edges are related to CLKOP's) when asked, and the
+   (asynchronous) lock flag. *)
+let create_full ?fos_mhz ~fin_mhz ~fout_mhz ~clkin () =
   let s = settings ~fin_mhz ~fout_mhz in
+  let vco = fout_mhz * s.clkop_div in
+  let clkos_div =
+    Option.map fos_mhz ~f:(fun f ->
+      if vco % f <> 0 then Printf.failwithf "PLL: no CLKOS divider for %d MHz from a %d MHz VCO" f vco ();
+      vco / f)
+  in
   let p name v = Parameter.create ~name ~value:v in
   let str name v = p name (String v) and int name v = p name (Int v) in
   let clkfb = wire 1 in
@@ -53,7 +61,7 @@ let create ~fin_mhz ~fout_mhz ~clkin =
         ; Rtl_attribute.create ~value:(String "2") "MFG_GMCREF_SEL"
         ]
       ~parameters:
-        [ str "PLLRST_ENA" "DISABLED"
+        ([ str "PLLRST_ENA" "DISABLED"
         ; str "INTFB_WAKE" "DISABLED"
         ; str "STDBY_ENABLE" "DISABLED"
         ; str "DPHASE_SOURCE" "DISABLED"
@@ -69,8 +77,16 @@ let create ~fin_mhz ~fout_mhz ~clkin =
         ; str "FEEDBK_PATH" "CLKOP"
         ; int "CLKFB_DIV" s.clkfb_div
         ]
+        @ (match clkos_div with
+           | None -> []
+           | Some d ->
+             [ str "CLKOS_ENABLE" "ENABLED"
+             ; int "CLKOS_DIV" d
+             ; int "CLKOS_CPHASE" ((s.clkop_div / 2) - 1)
+             ; int "CLKOS_FPHASE" 0
+             ]))
       ~inputs:
-        [ "RST", gnd
+        ([ "RST", gnd
         ; "STDBY", gnd
         ; "CLKI", clkin
         ; "CLKFB", clkfb
@@ -82,9 +98,15 @@ let create ~fin_mhz ~fout_mhz ~clkin =
         ; "PLLWAKESYNC", gnd
         ; "ENCLKOP", gnd
         ]
-      ~outputs:[ "CLKOP", 1; "LOCK", 1 ]
+        @ if Option.is_some clkos_div then [ "ENCLKOS", gnd ] else [])
+      ~outputs:([ "CLKOP", 1; "LOCK", 1 ] @ if Option.is_some clkos_div then [ "CLKOS", 1 ] else [])
   in
   let clkop = Map.find_exn outputs "CLKOP" in
   clkfb <== clkop;
-  clkop, Map.find_exn outputs "LOCK"
+  clkop, Map.find outputs "CLKOS", Map.find_exn outputs "LOCK"
+;;
+
+let create ~fin_mhz ~fout_mhz ~clkin =
+  let clkop, _, lock = create_full ~fin_mhz ~fout_mhz ~clkin () in
+  clkop, lock
 ;;

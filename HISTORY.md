@@ -17,7 +17,15 @@ done, what was learned, and the numbers measured that day.
 - S3 with FB=1 (pinned toolchain): 94 DP16KD (estimate was 94), 2
   EHXPLLL, 10827 TRELLIS_COMB; timing fails: 45.68 MHz system (50), 59.18
   MHz pixel (125), both through the 19-block BRAM output mux (B-0060,
-  open). FB=0 is unchanged.
+  open at first). Fixed the same day: Dvi_tx's new `Clock pixel domain
+  puts the pixel logic on a real 25 MHz clock (CLKOS of the bit-clock
+  PLL) with only the shift registers at 125 MHz; the pixel memory is
+  explicit 2048-word blocks with registered outputs and a registered
+  block mux; CPU reads of it take one more cycle. FB=1: system 50.41 MHz,
+  pixel 82.54 MHz, bit 283.93 MHz, 94 DP16KD, 10511 TRELLIS_COMB. S2
+  (make fb-sim) now runs three clocks (50, 25, 125 MHz) and still decodes
+  both frames with 0 errors. FB=0 soc_i9 unchanged (18 DP16KD, 54.31
+  MHz), dvi_i9 unchanged (181 MHz).
 
 ## 2026-12-11: framebuffer with palette and DVI scanout (takibi #1628, stage 1)
 

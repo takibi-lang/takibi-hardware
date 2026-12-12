@@ -15,7 +15,7 @@ module C = Fb.Fb_contract
 let verilog () =
   let module Circ = Circuit.With_interface (Fb.Framebuffer.I) (Fb.Framebuffer.O) in
   let scope = Scope.create ~flatten_design:false () in
-  let circuit = Circ.create_exn ~name:"fb_top" (Fb.Framebuffer.hierarchical scope) in
+  let circuit = Circ.create_exn ~name:"fb_top" (Fb.Framebuffer.hierarchical ~pixel_domain:`Clock scope) in
   Rtl.output ~database:(Scope.circuit_database scope) ~output_mode:(To_channel stdout) Verilog circuit
 ;;
 
@@ -72,11 +72,15 @@ let check trace =
   let ht = Dvi.Video_timing.h_total mode
   and vt = Dvi.Video_timing.v_total mode in
   let m = model () in
-  let compare ~nibble_order =
+  (* With separate pixel and bit clocks the first load's place relative
+     to the raster depends on the clocks' phase at reset: take the symbol
+     offset (a constant near Dvi_tx.latency + pixel_latency, reported)
+     that decodes best *)
+  let compare_at ~offset ~nibble_order =
     let errors = Array.create ~len:2 0
     and pixels = Array.create ~len:2 0 in
-    for j = Dvi.Dvi_tx.latency to Array.length lanes.(0) - 1 do
-      let p = j - Dvi.Dvi_tx.latency in
+    for j = offset to Array.length lanes.(0) - 1 do
+      let p = j - offset in
       let x = p % ht
       and y = p / ht % vt
       and f = p / (ht * vt) in
@@ -94,6 +98,17 @@ let check trace =
     done;
     errors, pixels
   in
+  let errs o =
+    let e, _ = compare_at ~offset:o ~nibble_order:`Low_first in
+    e.(0) + e.(1)
+  in
+  let offset =
+    Option.value_exn
+      (List.min_elt (List.range 0 12) ~compare:(fun a b -> Int.compare (errs a) (errs b)))
+  in
+  let compare = compare_at ~offset in
+  printf "symbol offset %d (Dvi_tx.latency + pixel_latency = %d)\n" offset
+    (Dvi.Dvi_tx.latency + Fb.Framebuffer.pixel_latency);
   let e, p = compare ~nibble_order:`Low_first in
   let wrong, _ = compare ~nibble_order:`High_first in
   printf

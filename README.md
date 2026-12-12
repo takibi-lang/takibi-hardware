@@ -92,7 +92,7 @@ Kept building and tested by `make`, no longer the focus:
 | Directory | Description |
 |-----------|-------------|
 | [designs/mcu_i9](designs/mcu_i9/) | RV32I MCU (pipelined core, no MMU) on the i9 running Dhrystone: `make i9-prog`, `make i9-term` |
-| [ip/fb](ip/fb/) | Framebuffer for the SoC (takibi #1628): 640x480 4 bpp indexed in block RAM, 16-entry RGB888 palette, DVI scanout; `Soc_top.Config.framebuffer` (off by default) maps it at 0x3000_0000 (pixels) and 0x3100_0000 (registers); `FB=1 make -C designs/soc_i9 BUILD=build-fb` builds it with the HDMI pins (timing not met yet, B-0060); `make fb-sim` runs it in Icarus at 50/125 MHz |
+| [ip/fb](ip/fb/) | Framebuffer for the SoC (takibi #1628): 640x480 4 bpp indexed in block RAM, 16-entry RGB888 palette, DVI scanout; `Soc_top.Config.framebuffer` (off by default) maps it at 0x3000_0000 (pixels) and 0x3100_0000 (registers); `FB=1 make -C designs/soc_i9 BUILD=build-fb` builds it with the HDMI pins (timing met: 50/25/125 MHz); `make fb-sim` runs it in Icarus at 50/125 MHz |
 | [designs/dvi_i9](designs/dvi_i9/), [ip/dvi](ip/dvi/) | 640x480@60 DVI colour bars on the ext board's HDMI port (TMDS through ODDRX1F, one 125 MHz clock): `make dvi-i9-prog` |
 | [designs/jtag_i9](designs/jtag_i9/) | ECP5 JTAG register test |
 | [designs/mcu](designs/mcu/), [ip/mcu](ip/mcu/) | RV32E MCU on the iCEstick (iCE40HX1K): `make mcu-prog`, `make mcu-term` |

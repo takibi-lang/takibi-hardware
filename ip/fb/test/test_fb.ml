@@ -121,6 +121,7 @@ let create () =
   let i = Cyclesim.inputs sim in
   i.clear := Bits.vdd;
   i.pixel_clear := Bits.vdd;
+  i.bit_clear := Bits.vdd;
   Cyclesim.cycle sim;
   i.clear := Bits.gnd;
   { sim; i; o = Cyclesim.outputs sim }
@@ -265,6 +266,8 @@ let scanout () =
     if !n = (frame_cycles * 3 / 2) then request b ~kind:`Reg_write ~addr:(pal 3) ~wdata:new_colour ();
     if !n = (frame_cycles * 5 / 2) then request b ~kind:`Reg_write ~addr:(C.offset "ctrl") ~wdata:3 ();
     Int.incr n;
+    (* both pixel-side domains leave reset together *)
+    b.i.bit_clear := !(b.i.pixel_clear);
     Cyclesim.cycle b.sim
   in
   let frames = 4 in
@@ -283,7 +286,9 @@ let scanout () =
   let status = read b `Reg_read (C.offset "status") in
   let compare ~nibble_order =
   let errors = Array.create ~len:frames 0 in
-  let first = Dvi.Dvi_tx.latency in
+  (* the raster position reaches the lanes Dvi_tx.latency + the
+     framebuffer's pixel_latency pixel periods later *)
+  let first = Dvi.Dvi_tx.latency + Fb.Framebuffer.pixel_latency in
   let total = Array.length lanes.(0) in
   for j = first to total - 1 do
     let p = j - first in

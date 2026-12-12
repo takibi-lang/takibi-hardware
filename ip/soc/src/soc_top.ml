@@ -16,7 +16,7 @@
    With [framebuffer] (takibi #1628, off by default) the SoC also has the
    framebuffer of Fb.Framebuffer at Fb.Fb_contract's regions (0x3000_0000
    pixels, 0x3100_0000 registers: bits 29 and 28 set, bit 24 picks the
-   registers), its pixel side on [pixel_clock] (5x the pixel clock) and
+   registers), its pixel side on [pixel_clock] (25 MHz) and [bit_clock] (125 MHz) and
    its TMDS lanes on [dvi_d0]/[dvi_d1]. Without it those ports are unused
    and zero, and the decoder is the one above.
 
@@ -46,8 +46,10 @@ module I = struct
     ; uart_rx : 'a
     ; flash_miso : 'a
     ; sdram_dq_in : 'a [@bits 32]
-    ; pixel_clock : 'a (* used with Config.framebuffer only *)
+    ; pixel_clock : 'a (* used with Config.framebuffer only: 25 MHz *)
     ; pixel_clear : 'a
+    ; bit_clock : 'a (* 125 MHz, related to pixel_clock *)
+    ; bit_clear : 'a
     }
   [@@deriving hardcaml]
 end
@@ -320,6 +322,7 @@ let create (c : Config.t) scope (i : _ I.t) =
       and fb_regs_bus = bus Target.fb_regs in
       Some
         (Fb.Framebuffer.hierarchical
+           ~pixel_domain:`Clock
            scope
            { Fb.Framebuffer.I.clock = i.clock
            ; clear = i.clear
@@ -332,6 +335,8 @@ let create (c : Config.t) scope (i : _ I.t) =
            ; wmask = fb_bus.wmask
            ; pixel_clock = i.pixel_clock
            ; pixel_clear = i.pixel_clear
+           ; bit_clock = i.bit_clock
+           ; bit_clear = i.bit_clear
            }))
     else None
   in
