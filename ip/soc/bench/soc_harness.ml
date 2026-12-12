@@ -86,6 +86,7 @@ let run
   ?(lockstep = true)
   ?(trace = fun (_ : Rv32_model.Machine.retire) -> ())
   ?(harts = 1)
+  ?(framebuffer = false)
   ?(on_output = fun (_ : char) -> ())
   ?sim
   ~boot_rom
@@ -96,7 +97,7 @@ let run
     match sim with
     | Some sim -> sim
     | None ->
-      Sim.create (Top.create (config ~harts ~boot_rom ()) (Scope.create ~flatten_design:true ()))
+      Sim.create (Top.create (config ~harts ~framebuffer ~boot_rom ()) (Scope.create ~flatten_design:true ()))
   in
   let i = Cyclesim.inputs sim in
   let pins = Cyclesim.outputs sim

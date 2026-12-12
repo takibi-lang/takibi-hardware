@@ -3,6 +3,13 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-12: soc_i9 sim --fb (takibi #1628 work item 3)
+
+- designs/soc_i9/sim/main.exe --fb builds the SoC with the framebuffer for
+  takibi's bare driver test: the pixel and bit clocks toggle with the
+  system clock (one rate in Verilator), so STATUS.FRAME advances every
+  420000 cycles. Soc_harness.run takes ?framebuffer.
+
 ## 2026-12-12: framebuffer S2 and S3 (takibi #1628)
 
 - S2: make fb-sim runs the generated framebuffer Verilog in Icarus with
