@@ -31,9 +31,10 @@ $(BUILD)/top.json: $(BUILD)/top.v
 
 # nextpnr checks every path against the 125 MHz clock (the pixel logic's
 # one-in-five enable is not a multicycle constraint, so it meets 125 MHz too).
+PNR = nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF)
+
 $(BUILD)/top.config: $(BUILD)/top.json $(LPF)
-	nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF) \
-	  -l $(BUILD)/nextpnr.log --json $< --textcfg $@
+	$(PNR) -l $(BUILD)/nextpnr.log --json $< --textcfg $@
 	@grep -m1 'TRELLIS_COMB:' $(BUILD)/nextpnr.log
 	@grep 'Max frequency' $(BUILD)/nextpnr.log | tail -1
 
@@ -44,8 +45,7 @@ fmax-seed:
 	@test -f $(BUILD)/top.json || { echo "fmax-seed: no $(BUILD)/top.json; run make all first" >&2; exit 1; }
 	@test -n "$(SEED)" || { echo "fmax-seed: set SEED" >&2; exit 1; }
 	@mkdir -p $(BUILD)/seed$(SEED)
-	nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF) \
-	  --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --json $(BUILD)/top.json --textcfg $(BUILD)/seed$(SEED)/top.config
+	$(PNR) --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --json $(BUILD)/top.json --textcfg $(BUILD)/seed$(SEED)/top.config
 
 $(BUILD)/top.bit: $(BUILD)/top.config
 	ecppack --compress $< $@

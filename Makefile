@@ -78,18 +78,20 @@ synth:
 
 # fmax-seeds (after synth; takibi#1692): every synthesised design placed and
 # routed again with each of SEEDS, FMAX_JOBS at a time, into
-# <design>/<build>/seed<n>/nextpnr.log. Its fmax spread is the measurement
+# <design>/<build>/seed<n>/nextpnr.log, each job's output in
+# <design>/<build>/seed<n>.make.log (its tail is printed when it fails). Its fmax spread is the measurement
 # takibi's hardware_publish.sh compares (the median per design and clock).
 SEEDS ?= 1 2 3 4 5
 FMAX_JOBS ?= 5
 fmax-seeds:
 	@for d in $(BOARD_PROJECTS) designs/soc_i9 designs/soc_i9+fb; do \
 	  for s in $(SEEDS); do echo "$$d $$s"; done; done | \
-	  xargs -P $(FMAX_JOBS) -L 1 sh -c 'case $$0 in \
-	    *+fb) set -- -C $${0%+fb} FB=1 BUILD=build-fb SEED=$$1 ;; \
-	    *) set -- -C $$0 SEED=$$1 ;; esac; \
-	    $(MAKE) --no-print-directory "$$@" fmax-seed >/dev/null 2>&1 || \
-	    { echo "fmax-seed failed: $$*" >&2; exit 255; }'
+	  xargs -P $(FMAX_JOBS) -L 1 sh -c 's=$$1; case $$0 in \
+	    *+fb) d=$${0%+fb}; set -- -C $$d FB=1 BUILD=build-fb SEED=$$s; b=build-fb ;; \
+	    *) d=$$0; set -- -C $$d SEED=$$s; b=build ;; esac; \
+	    log=$$d/$$b/seed$$s.make.log; \
+	    $(MAKE) --no-print-directory "$$@" fmax-seed >$$log 2>&1 || \
+	    { echo "fmax-seed failed: $$* (log $$log):" >&2; tail -n 20 $$log >&2; exit 255; }'
 	@echo "fmax-seeds: $(words $(SEEDS)) seed(s) per design"
 
 board-sim:

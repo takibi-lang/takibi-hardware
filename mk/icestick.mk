@@ -78,17 +78,17 @@ icebram-check: $(BUILD)/top.asc $(FW_FILE)
 	mkdir -p $(BUILD)/direct
 	$(EXE) verilog $(FW_FILE) $(BUILD)/direct > $(BUILD)/direct.v
 	yosys -q -p 'synth_ice40 -top top -json $(BUILD)/direct.json' $(BUILD)/direct.v
-	nextpnr-ice40 -q --hx1k --package tq144 --freq 12 \
-	  --json $(BUILD)/direct.json --pcf icestick.pcf --asc $(BUILD)/direct.asc
+	$(PNR) --json $(BUILD)/direct.json --asc $(BUILD)/direct.asc
 	cmp $(BUILD)/top.asc $(BUILD)/direct.asc && echo "OK: icebram bitstream equals direct synthesis"
 endif
 
 $(BUILD)/top.json: $(BUILD)/top.v
 	yosys -q -l $(BUILD)/yosys.log -p 'synth_ice40 -top top -json $@' $<
 
+PNR = nextpnr-ice40 -q --hx1k --package tq144 --freq 12 --pcf icestick.pcf
+
 $(PNR_ASC): $(BUILD)/top.json icestick.pcf
-	nextpnr-ice40 -q -l $(BUILD)/nextpnr.log --hx1k --package tq144 --freq 12 \
-	  --json $< --pcf icestick.pcf --asc $@
+	$(PNR) -l $(BUILD)/nextpnr.log --json $< --asc $@
 	@grep -m1 'ICESTORM_LC:' $(BUILD)/nextpnr.log
 	@grep -m1 'ICESTORM_RAM:' $(BUILD)/nextpnr.log
 	@grep 'Max frequency' $(BUILD)/nextpnr.log | tail -1
@@ -100,8 +100,7 @@ fmax-seed:
 	@test -f $(BUILD)/top.json || { echo "fmax-seed: no $(BUILD)/top.json; run make all first" >&2; exit 1; }
 	@test -n "$(SEED)" || { echo "fmax-seed: set SEED" >&2; exit 1; }
 	@mkdir -p $(BUILD)/seed$(SEED)
-	nextpnr-ice40 -q --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --hx1k --package tq144 --freq 12 \
-	  --json $(BUILD)/top.json --pcf icestick.pcf --asc $(BUILD)/seed$(SEED)/top.asc
+	$(PNR) --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --json $(BUILD)/top.json --asc $(BUILD)/seed$(SEED)/top.asc
 
 $(BUILD)/top.bin: $(BUILD)/top.asc
 	icepack $< $@
