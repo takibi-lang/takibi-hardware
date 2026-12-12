@@ -37,6 +37,16 @@ $(BUILD)/top.config: $(BUILD)/top.json $(LPF)
 	@grep -m1 'TRELLIS_COMB:' $(BUILD)/nextpnr.log
 	@grep 'Max frequency' $(BUILD)/nextpnr.log | tail -1
 
+# fmax-seed SEED=n: place and route the synthesised design again with
+# nextpnr seed n into $(BUILD)/seed<n>/ (takibi#1692: one seed's fmax is
+# not a measurement; `make fmax-seeds` at the top runs several).
+fmax-seed:
+	@test -f $(BUILD)/top.json || { echo "fmax-seed: no $(BUILD)/top.json; run make all first" >&2; exit 1; }
+	@test -n "$(SEED)" || { echo "fmax-seed: set SEED" >&2; exit 1; }
+	@mkdir -p $(BUILD)/seed$(SEED)
+	nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF) \
+	  --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --json $(BUILD)/top.json --textcfg $(BUILD)/seed$(SEED)/top.config
+
 $(BUILD)/top.bit: $(BUILD)/top.config
 	ecppack --compress $< $@
 
@@ -58,4 +68,4 @@ prog: all names
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all resources names test verilate prog clean
+.PHONY: all fmax-seed resources names test verilate prog clean

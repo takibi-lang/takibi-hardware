@@ -74,6 +74,23 @@ verilate:
 synth:
 	@for p in $(BOARD_PROJECTS); do echo "== $$p"; $(MAKE) --no-print-directory -C $$p all || exit 1; done
 	@echo "== designs/soc_i9"; $(MAKE) --no-print-directory -C designs/soc_i9 all
+	@echo "== designs/soc_i9 FB=1"; $(MAKE) --no-print-directory -C designs/soc_i9 FB=1 BUILD=build-fb all
+
+# fmax-seeds (after synth; takibi#1692): every synthesised design placed and
+# routed again with each of SEEDS, FMAX_JOBS at a time, into
+# <design>/<build>/seed<n>/nextpnr.log. Its fmax spread is the measurement
+# takibi's hardware_publish.sh compares (the median per design and clock).
+SEEDS ?= 1 2 3 4 5
+FMAX_JOBS ?= 5
+fmax-seeds:
+	@for d in $(BOARD_PROJECTS) designs/soc_i9 designs/soc_i9+fb; do \
+	  for s in $(SEEDS); do echo "$$d $$s"; done; done | \
+	  xargs -P $(FMAX_JOBS) -L 1 sh -c 'case $$0 in \
+	    *+fb) set -- -C $${0%+fb} FB=1 BUILD=build-fb SEED=$$1 ;; \
+	    *) set -- -C $$0 SEED=$$1 ;; esac; \
+	    $(MAKE) --no-print-directory "$$@" fmax-seed >/dev/null 2>&1 || \
+	    { echo "fmax-seed failed: $$*" >&2; exit 255; }'
+	@echo "fmax-seeds: $(words $(SEEDS)) seed(s) per design"
 
 board-sim:
 	$(MAKE) --no-print-directory -C designs/mcu board-sim
@@ -190,4 +207,4 @@ clean:
 	dune clean
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p clean; done
 
-.PHONY: fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth names ci clean
+.PHONY: fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean

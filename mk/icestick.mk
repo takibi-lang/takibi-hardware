@@ -93,6 +93,16 @@ $(PNR_ASC): $(BUILD)/top.json icestick.pcf
 	@grep -m1 'ICESTORM_RAM:' $(BUILD)/nextpnr.log
 	@grep 'Max frequency' $(BUILD)/nextpnr.log | tail -1
 
+# fmax-seed SEED=n: place and route the synthesised design again with
+# nextpnr seed n into $(BUILD)/seed<n>/ (takibi#1692: one seed's fmax is
+# not a measurement; `make fmax-seeds` at the top runs several).
+fmax-seed:
+	@test -f $(BUILD)/top.json || { echo "fmax-seed: no $(BUILD)/top.json; run make all first" >&2; exit 1; }
+	@test -n "$(SEED)" || { echo "fmax-seed: set SEED" >&2; exit 1; }
+	@mkdir -p $(BUILD)/seed$(SEED)
+	nextpnr-ice40 -q --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --hx1k --package tq144 --freq 12 \
+	  --json $(BUILD)/top.json --pcf icestick.pcf --asc $(BUILD)/seed$(SEED)/top.asc
+
 $(BUILD)/top.bin: $(BUILD)/top.asc
 	icepack $< $@
 
@@ -140,4 +150,4 @@ prog: all names $(if $(wildcard tb_top.v),board-sim) $(if $(wildcard netlist),ne
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all resources icebram-check board-sim netlist-sim test verilate names prog clean
+.PHONY: all fmax-seed resources icebram-check board-sim netlist-sim test verilate names prog clean

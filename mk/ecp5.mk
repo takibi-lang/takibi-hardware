@@ -69,6 +69,15 @@ $(BUILD)/top.config: $(BUILD)/placeholder.config $(BUILD)/firmware_b0.hex
 $(BUILD)/top.bit: $(BUILD)/top.config
 	ecppack --compress $< $@
 
+# fmax-seed SEED=n: place and route the synthesised design again with
+# nextpnr seed n into $(BUILD)/seed<n>/ (takibi#1692: one seed's fmax is
+# not a measurement; `make fmax-seeds` at the top runs several).
+fmax-seed:
+	@test -f $(BUILD)/top.json || { echo "fmax-seed: no $(BUILD)/top.json; run make all first" >&2; exit 1; }
+	@test -n "$(SEED)" || { echo "fmax-seed: set SEED" >&2; exit 1; }
+	@mkdir -p $(BUILD)/seed$(SEED)
+	$(PNR) --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --json $(BUILD)/top.json --textcfg $(BUILD)/seed$(SEED)/top.config
+
 resources: $(BUILD)/placeholder.config
 	@$(ROOT)/scripts/check_resources.sh $(BUILD)/nextpnr.log $(EXPECT_BRAM) $(MAX_LC)
 
@@ -126,4 +135,4 @@ flash: all names board-sim $(if $(wildcard netlist),netlist-sim)
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all resources ecpbram-check board-sim netlist-sim test verilate names prog flash clean
+.PHONY: all fmax-seed resources ecpbram-check board-sim netlist-sim test verilate names prog flash clean
