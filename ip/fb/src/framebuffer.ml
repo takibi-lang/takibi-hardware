@@ -136,14 +136,16 @@ let create
   assert (g.format = C.format_indexed4_le);
   assert (g.width = mode.h_active && g.height = mode.v_active);
   let sys = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
-  (* the marker must reach an output to survive; it gates register reads,
-     which it allows from the second cycle after reset *)
-  let test_marker =
+  (* the marker must reach an output to survive; in a test build it gates
+     register reads (allowed from the second cycle after reset). A real
+     build has no trace of it. *)
+  let gate_reg_read =
     if test_mode || Option.is_some mutation
     then (
       let m = reg sys vdd -- "cdc_test_build" in
-      Signal.add_attribute m (Rtl_attribute.create "keep"))
-    else vdd
+      let m = Signal.add_attribute m (Rtl_attribute.create "keep") in
+      fun r -> r &: m)
+    else Fn.id
   in
   let pix = Reg_spec.create ~clock:i.pixel_clock ~clear:i.pixel_clear () in
   (* The pixel side's enable: Dvi_tx's [pixel_tick] (every pixel clock
@@ -369,7 +371,7 @@ let create
             mux2 (at (r.offset + (4 * k))) (uresize s 32) acc)
         | name -> mux2 (at r.offset) (constant name) acc)
   in
-  let reg_rdata = reg sys ~enable:(i.reg_read &: test_marker) read_value -- "reg_rdata" in
+  let reg_rdata = reg sys ~enable:(gate_reg_read i.reg_read) read_value -- "reg_rdata" in
   let%hw mem_read_d = reg sys i.mem_read in
   let%hw read_was_mem = reg sys ~enable:(mem_read_d |: i.reg_read) mem_read_d in
   { O.rdata = mux2 read_was_mem mem_rdata reg_rdata
