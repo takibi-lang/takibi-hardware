@@ -47,7 +47,9 @@
 
    Not checked: reconvergence, two separately synchronised signals of one
    source domain combined in the destination (each arrives in its own
-   cycle); a register's encoding (only its name).
+   cycle); a register's encoding (only its name); how a handshake
+   qualifier, a synchroniser of the data's own source domain, combines
+   into the clock enable (only that it reaches it).
 
    Cell types the checker does not know make it fail rather than guess. *)
 open! Base
@@ -253,6 +255,7 @@ type t =
   ; drivers : (int, driver) Hashtbl.t
   ; sinks : (int, driver list) Hashtbl.t
   ; memo : (int, Set.M(Domain).t) Hashtbl.t
+  ; in_progress : int Hash_set.t (* combinational loop detection *)
   }
 
 let create nl =
@@ -270,7 +273,7 @@ let create nl =
           let pin = if List.length bits = 1 then pin else Printf.sprintf "%s[%d]" pin k in
           Hashtbl.add_multi sinks ~key:n ~data:{ cell = i; pin }
         | _ -> ())));
-  { nl; drivers; sinks; memo = Hashtbl.create (module Int) }
+  { nl; drivers; sinks; memo = Hashtbl.create (module Int); in_progress = Hash_set.create (module Int) }
 ;;
 
 let pin_base p = base_name p
@@ -325,15 +328,13 @@ let comb_inputs c =
 ;;
 
 (* The domains a bit depends on, through combinational logic. *)
-let in_progress = Hash_set.create (module Int)
-
 let rec bit_domains t b =
   match Hashtbl.find t.memo b with
   | Some s -> s
   | None ->
-    if Hash_set.mem in_progress b
+    if Hash_set.mem t.in_progress b
     then fail "cdc_check: combinational loop through %s" (bit_name t.nl b);
-    Hash_set.add in_progress b;
+    Hash_set.add t.in_progress b;
     let s =
       match Hashtbl.find t.drivers b with
       | None ->
@@ -362,7 +363,7 @@ let rec bit_domains t b =
                | Comb -> bits_domains t (comb_inputs c)
                | _ -> Set.empty (module Domain))))
     in
-    Hash_set.remove in_progress b;
+    Hash_set.remove t.in_progress b;
     Hashtbl.set t.memo ~key:b ~data:s;
     s
 
@@ -511,8 +512,8 @@ let pll_of t = function
   | Async _ -> None
 ;;
 
-(* Two outputs of one PLL whose frequencies are in an integer ratio (the
-   output dividers divide each other): every edge of the slower clock
+(* Two outputs of one PLL with the same phase setting whose frequencies
+   are in an integer ratio (the output dividers divide each other): every edge of the slower clock
    coincides with an edge of the faster one, so their paths are ordinary
    synchronous paths for place and route to time. Any other pair of
    outputs (a fractional ratio) is a crossing like unrelated clocks. *)
@@ -529,9 +530,34 @@ let pll_divider t = function
   | Async _ -> None
 ;;
 
+(* An output's phase setting in VCO cycles (CPHASE) and eighths (FPHASE).
+   Two outputs with the same setting start in phase, whatever the
+   convention for an absolute zero. *)
+let pll_phase t = function
+  | Clock n ->
+    (match Hashtbl.find t.drivers n with
+     | Some d ->
+       let c = t.nl.cells.(d.cell) in
+       let num k =
+         Option.bind (param c (base_name d.pin ^ k)) ~f:(fun v ->
+           if String.length v = 32 && String.for_all v ~f:(fun ch -> Char.equal ch '0' || Char.equal ch '1')
+           then Int.of_string_opt ("0b" ^ v)
+           else Int.of_string_opt v)
+       in
+       (match num "_CPHASE" with
+        | Some cphase -> Some (cphase, Option.value (num "_FPHASE") ~default:0)
+        | None -> None)
+     | None -> None)
+  | Async _ -> None
+;;
+
 let related t a b =
   match pll_of t a, pll_of t b with
-  | Some x, Some y when x = y ->
+  | Some x, Some y
+    when x = y
+         && (match pll_phase t a, pll_phase t b with
+             | Some p, Some q -> Poly.equal p q
+             | _ -> false) ->
     (match pll_divider t a, pll_divider t b with
      | Some p, Some q when p > 0 && q > 0 -> p % q = 0 || q % p = 0
      | _ -> false)
@@ -558,7 +584,8 @@ let check ?(io_sync = []) nl =
   let handshakes = ref [] in
   let failures = ref [] in
   let checked = ref 0 in
-  let sync_outputs = Hash_set.create (module Int) in
+  (* Synchroniser outputs -> the domain they come from. *)
+  let sync_outputs = Hashtbl.create (module Int) in
   (* Multi-bit synchroniser groups: (source register, source domain) -> first flops. *)
   let groups = Hashtbl.create (module String) in
   let own_domain c clk_pin =
@@ -658,7 +685,9 @@ let check ?(io_sync = []) nl =
     else
       match first_stage i pin bits own foreign with
       | Ok (second, src, dom) ->
-        (match q_net cells.(second) with Some q -> Hash_set.add sync_outputs q | None -> ());
+        (match q_net cells.(second) with
+         | Some q -> Hashtbl.set sync_outputs ~key:q ~data:dom
+         | None -> ());
         let src_name = bit_name nl src in
         (match dom with
          | Clock _ ->
@@ -708,21 +737,26 @@ let check ?(io_sync = []) nl =
     let qualified =
       String.equal c.kind "TRELLIS_FF"
       && String.equal _pin "DI"
-      && (match foreign_source_bits t bits ~foreign with
-          | [ b ] ->
-            (match Hashtbl.find t.drivers b with
-             | Some d ->
-               String.equal cells.(d.cell).kind "TRELLIS_FF"
-               && (match output_domain t d with Some (Clock _) -> true | _ -> false)
-             | None -> false)
-          | _ -> false)
       &&
-      if ff_no_enable c
-      then List.exists bits ~f:(function Net n -> reaches t n ~targets:sync_outputs | Const -> false)
-      else (
-        let ce = conn c "CE" in
-        Set.is_empty (Set.inter (bits_domains t ce) foreign)
-        && List.exists ce ~f:(function Net n -> reaches t n ~targets:sync_outputs | Const -> false))
+      match foreign_source_bits t bits ~foreign with
+      | [ b ] ->
+        (match Hashtbl.find t.drivers b with
+         | Some d when String.equal cells.(d.cell).kind "TRELLIS_FF" ->
+           (match output_domain t d with
+            | Some (Clock _ as data_domain) ->
+              (* Only synchronisers of the data's own domain qualify. *)
+              let targets = Hash_set.create (module Int) in
+              Hashtbl.iteri sync_outputs ~f:(fun ~key ~data ->
+                if equal_domain data data_domain then Hash_set.add targets key);
+              if ff_no_enable c
+              then List.exists bits ~f:(function Net n -> reaches t n ~targets | Const -> false)
+              else (
+                let ce = conn c "CE" in
+                Set.is_empty (Set.inter (bits_domains t ce) foreign)
+                && List.exists ce ~f:(function Net n -> reaches t n ~targets | Const -> false))
+            | _ -> false)
+         | _ -> false)
+      | _ -> false
     in
     let from = String.concat ~sep:", " (List.map (Set.to_list foreign) ~f:(domain_name t)) in
     if qualified

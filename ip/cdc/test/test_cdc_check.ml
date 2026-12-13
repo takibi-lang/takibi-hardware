@@ -86,6 +86,12 @@ let%expect_test "planted crossings are refused" =
      synchronised signal is not a handshake capture either. *)
   let y = source "y" 4 in
   check "bad_comparator_sync" [ sync2 "cmp" ((y >=:. 9) |: q_s); q_s ];
+  (* A capture of domain a qualified by a synchroniser of a third domain
+     c: the qualifier says nothing about the data. *)
+  let clk_c = input "clk_c" 1 in
+  let c_flag = reg (Reg_spec.create ~clock:clk_c ()) din.:(0) -- "c_flag" in
+  let c_s = sync2 "cflag" c_flag in
+  check "bad_unrelated_qualifier" [ reg rb ~enable:c_s (source "w" 1) -- "w_b"; c_s ];
   (* A synchroniser's first flop with a clock enable. *)
   let f = source "f" 1 in
   let f_s1 = reg rb ~enable:din.:(2) f -- "f_s1" in
@@ -117,6 +123,9 @@ let%expect_test "planted crossings are refused" =
       FAIL (logic before the synchroniser's first flop (not a flop output or an input pin))
     bad_comparator_sync: 1 synchroniser(s), 0 handshake capture(s), 1 failure(s)
       FAIL (logic before the synchroniser's first flop (not a flop output or an input pin))
+    bad_unrelated_qualifier: 1 synchroniser(s), 0 handshake capture(s), 2 failure(s)
+      FAIL declared synchronous I/O captured in several domains: clock clk_a, clock clk_c
+      FAIL (synchroniser flop has a clock enable)
     bad_sync_enable: 0 synchroniser(s), 0 handshake capture(s), 1 failure(s)
       FAIL (synchroniser flop has a clock enable)
     bad_sync_fanout: 0 synchroniser(s), 0 handshake capture(s), 1 failure(s)
