@@ -76,7 +76,7 @@ fmax-seed:
 	@test -f $(BUILD)/top.json || { echo "fmax-seed: no $(BUILD)/top.json; run make all first" >&2; exit 1; }
 	@test -n "$(SEED)" || { echo "fmax-seed: set SEED" >&2; exit 1; }
 	@mkdir -p $(BUILD)/seed$(SEED)
-	$(PNR) --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --json $(BUILD)/top.json --textcfg $(BUILD)/seed$(SEED)/top.config
+	$(PNR) --timing-allow-fail --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --json $(BUILD)/top.json --textcfg $(BUILD)/seed$(SEED)/top.config
 
 resources: $(BUILD)/placeholder.config
 	@$(ROOT)/scripts/check_resources.sh $(BUILD)/nextpnr.log $(EXPECT_BRAM) $(MAX_LC)
