@@ -184,9 +184,20 @@ let%expect_test "cache + SDRAM controller + SDRAM model, random traffic" =
     writes.(2)
     writes.(3);
   printf "conflict rereads: %d\n" !conflict_rereads;
+  (* Directed (D71): a write hit, then at once a read of the same word, so
+     the read meets the registered write port's late write. *)
+  let errors_before = !errors in
+  for k = 0 to 199 do
+    let a = 0x3000 + (4 * (k % 8)) in
+    access ~write:false ~wdata:0 ~wmask:0 a;
+    access ~write:true ~wdata:(Random.State.bits rng) ~wmask:(1 + (k % 15)) a;
+    access ~write:false ~wdata:0 ~wmask:0 a
+  done;
+  printf "write-then-read: 200 rounds, %d errors\n" (!errors - errors_before);
   [%expect {|
     5000 operations, 0 errors, 773 hits, 2561 misses, SDRAM violations: 0
     writes (hit/miss): full 230/654, partial 201/581
     conflict rereads: 2529
+    write-then-read: 200 rounds, 0 errors
     |}]
 ;;

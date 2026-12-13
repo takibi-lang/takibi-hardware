@@ -108,6 +108,17 @@ let create ?(size = 32 * 1024) scope (i : _ I.t) =
   (* Reads are addressed by the incoming request in Idle (so the data and
      tag are there in Lookup) and by the accepted one otherwise. *)
   let raddr_word = mux2 (sm.is Idle) (word_addr i.addr) (word_addr op_addr.value) in
+  (* The data RAMs' write port is registered (timing, D71: the tag
+     compare and the SDRAM's word strobe reached the RAM address through
+     the cache and back across the chip). A write so lands one cycle
+     after the state machine asks for it; a read sampled at that same
+     edge takes the written bytes from [fwd_*] instead of the RAM's old
+     data (read-before-write). *)
+  let data_we_q = reg "data_we_q" 4 in
+  let data_waddr_q = reg "data_waddr_q" (index_bits + 3) in
+  let data_wdata_q = reg "data_wdata_q" 32 in
+  let fwd_mask = reg "fwd_mask" 4 in
+  let fwd_data = reg "fwd_data" 32 in
   let ram ~name ~size ~we ~waddr ~wdata ~raddr =
     (Ram.create
        ~name
@@ -135,10 +146,15 @@ let create ?(size = 32 * 1024) scope (i : _ I.t) =
       ram
         ~name:(Printf.sprintf "cache_data_b%d" k)
         ~size:(lines * 8)
-        ~we:data_we.value.:(k)
-        ~waddr:data_waddr.value
-        ~wdata:data_wdata.value.:[(8 * k) + 7, 8 * k]
+        ~we:data_we_q.value.:(k)
+        ~waddr:data_waddr_q.value
+        ~wdata:data_wdata_q.value.:[(8 * k) + 7, 8 * k]
         ~raddr:raddr_word)
+    |> List.mapi ~f:(fun k q ->
+      mux2
+        fwd_mask.value.:(k)
+        fwd_data.value.:[(8 * k) + 7, 8 * k]
+        q)
     |> concat_lsb
   in
   let hit = (tag_q.:(tag_bits) &: (tag_q.:[tag_bits - 1, 0] ==: tag op_addr.value)) -- "hit" in
@@ -150,7 +166,13 @@ let create ?(size = 32 * 1024) scope (i : _ I.t) =
   let accept_write = sm.is Idle &: i.write &: ~:(wb_valid.value) in
   Always.(
     compile
-      [ when_ (wb_drain &: i.mem_ready) [ wb_valid <-- gnd ]
+      [ data_we_q <-- data_we.value
+      ; data_waddr_q <-- data_waddr.value
+      ; data_wdata_q <-- data_wdata.value
+      ; fwd_mask
+        <-- (data_we_q.value &: repeat (data_waddr_q.value ==: raddr_word) 4)
+      ; fwd_data <-- data_wdata_q.value
+      ; when_ (wb_drain &: i.mem_ready) [ wb_valid <-- gnd ]
       ; sm.switch
           [ ( Invalidate
             , [ tag_we <-- vdd
