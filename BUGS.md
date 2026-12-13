@@ -149,6 +149,33 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0063: a shadow write in the framebuffer copy cycle could tear one palette entry
+
+- Date: 2026-12-13
+- Project: ip/fb (takibi-lang/takibi #1628, takibi-hardware #46)
+- Found at: review (the coordinator, on the B-0062 fix's comment that
+  accepted a one-frame torn capture); Catchable at: S3 (an asynchronous
+  bench with random synchroniser resolution, #46 slice 3 control j)
+- Class: clocking
+- Symptom: none observed (Cyclesim has one clock). On hardware a write
+  landing in the pixel side's copy cycle can capture a palette entry or
+  CTRL with some bits old and some new for one frame, which breaks the
+  contract that a frame never mixes two palettes.
+- Cause: the pixel side copied the live shadow registers, which the
+  system clock may change at any time; the B-0062 handshake only made the
+  write that raised the request old enough.
+- Fix: the pixel side requests the copy at the start of vertical blank
+  ([copy_req], two flops into the system clock). The system clock takes a
+  snapshot of the shadow registers (including that cycle's write) and
+  toggles [copy_ack]; the pixel side copies the snapshot once [copy_ack]
+  arrives through two flops. The snapshot changes only at the next
+  frame's request, so the copied registers are always settled. This also
+  replaces B-0062's req/dirty logic: one copy per frame, whatever the
+  number of writes.
+- Regression: test_fb.ml scanout (palette[3] and palette[4] in one frame,
+  0 errors in every frame) and fb-sim still pass; the tear itself needs
+  two clocks and is slice 3's control j, which must fail with the old RTL.
+
 ### B-0062: an even number of shadow writes in one frame cancelled the copy
 
 - Date: 2026-12-12
