@@ -573,8 +573,22 @@ let io_synchronous ~io_sync = function
   | Clock _ -> false
 ;;
 
-let check ?(io_sync = []) nl =
+(* [related_pins]: pairs of top input clock pins declared to come from one
+   PLL in phase (a block checked on its own, without the PLL: cdc-sim's
+   controls on the framebuffer). *)
+let check ?(io_sync = []) ?(related_pins = []) nl =
   let t = create nl in
+  let pin_of = function
+    | Clock n -> Option.map (Hashtbl.find t.nl.inputs n) ~f:base_name
+    | Async _ -> None
+  in
+  let declared a b =
+    match pin_of a, pin_of b with
+    | Some x, Some y ->
+      List.exists related_pins ~f:(fun (p, q) ->
+        (String.equal p x && String.equal q y) || (String.equal p y && String.equal q x))
+    | _ -> false
+  in
   let related_paths = Hashtbl.create (module String) in
   let sync_io = Hashtbl.create (module String) in
   let per_domain = Hashtbl.create (module String) in
@@ -609,7 +623,7 @@ let check ?(io_sync = []) nl =
              let doms = bits_domains t bits in
              let foreign =
                Set.filter (Set.remove doms own) ~f:(fun d ->
-                 if related t own d
+                 if related t own d || declared own d
                  then (
                    Hashtbl.update related_paths (domain_name t d ^ " -> " ^ domain_name t own)
                      ~f:(fun n -> Option.value n ~default:0 + 1);
@@ -793,6 +807,10 @@ let check ?(io_sync = []) nl =
   ; checked_pins = !checked
   }
 ;;
+
+(* A netlist with the test-build marker flop (Fb.Framebuffer's test video
+   mode or a planted CDC fault): any net or cell name containing it. *)
+let is_test_build json_text = String.is_substring json_text ~substring:"cdc_test_build"
 
 let print_report r =
   let section title l =

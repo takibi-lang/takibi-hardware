@@ -81,12 +81,70 @@ let gray_to_binary g =
 
 let pixel_latency = 4
 
-let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
+(* Test-only builds for the asynchronous CDC bench (#46 slice 3, ip/fb/sim
+   cdc-sim): a small video mode, so that many seeds run in little time,
+   and planted CDC faults, each of which the bench must catch. A design
+   built with either carries a kept flop named [cdc_test_build], and
+   cdc-check refuses a netlist that has it. *)
+module Mutation = struct
+  type t =
+    | Req_one_stage (* copy_req through one flop *)
+    | Binary_frame (* the frame counter crosses in binary *)
+    | Vblank_one_ff (* IN_VBLANK through one flop *)
+    | Vblank_from_comparator (* the synchroniser fed from the comparator (B-0061) *)
+    | No_ack_wait (* the pixel side copies without waiting for copy_ack *)
+    | Snap_misses_write (* the snapshot leaves out its own cycle's write *)
+    | Snap_always (* the snapshot follows the shadow registers every cycle *)
+    | Raw_copy_ack (* copy_ack used on the pixel side without synchroniser *)
+    | Live_shadow (* the pixel side copies the live shadow registers (B-0063) *)
+  [@@deriving enumerate, sexp_of]
+
+  let name t = String.lowercase (Sexp.to_string (sexp_of_t t))
+  let of_name n = List.find all ~f:(fun t -> String.equal (name t) n)
+end
+
+let test_mode_timing =
+  { Dvi.Video_timing.h_active = 64
+  ; h_front = 4
+  ; h_sync = 8
+  ; h_back = 4
+  ; v_active = 16
+  ; v_front = 2
+  ; v_sync = 2
+  ; v_back = 4
+  ; hsync_positive = false
+  ; vsync_positive = false
+  }
+;;
+
+let create
+  ?(test_mode = false)
+  ?mutation
+  ?geometry
+  ?(pixel_domain = `Enable)
+  scope
+  (i : _ I.t)
+  =
   let ( -- ) = Scope.naming scope in
-  let g = geometry in
+  let mode = if test_mode then test_mode_timing else mode in
+  let g =
+    match geometry with
+    | Some g -> g
+    | None -> { C.stage1 with width = mode.h_active; height = mode.v_active }
+  in
+  let is (m : Mutation.t) = Option.equal Poly.equal mutation (Some m) in
   assert (g.format = C.format_indexed4_le);
   assert (g.width = mode.h_active && g.height = mode.v_active);
   let sys = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
+  (* the marker must reach an output to survive; it gates register reads,
+     which it allows from the second cycle after reset *)
+  let test_marker =
+    if test_mode || Option.is_some mutation
+    then (
+      let m = reg sys vdd -- "cdc_test_build" in
+      Signal.add_attribute m (Rtl_attribute.create "keep"))
+    else vdd
+  in
   let pix = Reg_spec.create ~clock:i.pixel_clock ~clear:i.pixel_clear () in
   (* The pixel side's enable: Dvi_tx's [pixel_tick] (every pixel clock
      with [`Clock], one bit clock in five with [`Enable]) *)
@@ -120,7 +178,8 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
   (* B-0060: one 2048-word block RAM per byte lane and block, so that
      every block's pixel-port output is registered next to it and the
      19-way block mux gets a cycle of its own on both clocks. *)
-  let block_bits = 11 in
+  (* 11 for stage1; smaller in the test mode, which has fewer words *)
+  let block_bits = Int.min 11 (word_bits - 1) in
   let blocks = (words + (1 lsl block_bits) - 1) lsr block_bits in
   let cpu_block = cpu_word.:[word_bits - 1, block_bits]
   and cpu_off = cpu_word.:[block_bits - 1, 0]
@@ -199,17 +258,22 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
      frame later, so the copy never captures a register in flight. *)
   let copy_req_back = wire 1 in
   let%hw copy_req_s1 = reg sys copy_req_back in
-  let%hw copy_req_s2 = reg sys copy_req_s1 in
+  let%hw copy_req_s2 = if is Req_one_stage then copy_req_s1 else reg sys copy_req_s1 in
   let copy_ack = Always.Variable.reg ~width:1 sys in
   ignore (copy_ack.value -- "copy_ack" : Signal.t);
-  let%hw snap = copy_req_s2 <>: copy_ack.value in
+  let%hw snap = if is Snap_always then of_int ~width:1 1 else copy_req_s2 <>: copy_ack.value in
   Always.(compile [ when_ snap [ copy_ack <-- copy_req_s2 ] ]);
   let ctrl_snap =
-    reg sys ~enable:snap (mux2 ctrl_write i.wdata.:[1, 0] ctrl_sys) -- "ctrl_snap"
+    reg sys ~enable:snap
+      (if is Snap_misses_write then ctrl_sys else mux2 ctrl_write i.wdata.:[1, 0] ctrl_sys)
+    -- "ctrl_snap"
   in
   let palette_snap =
     List.mapi (List.zip_exn palette_writes palette_sys) ~f:(fun k (we, s) ->
-      reg (reg_to sys 24 C.default_palette.(k)) ~enable:snap (mux2 we i.wdata.:[23, 0] s)
+      reg
+        (reg_to sys 24 C.default_palette.(k))
+        ~enable:snap
+        (if is Snap_misses_write then s else mux2 we i.wdata.:[23, 0] s)
       -- Printf.sprintf "palette_snap_%d" k)
   in
   (* Pixel side *)
@@ -221,13 +285,13 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
   Always.(compile [ when_ (tick &: vblank_start) [ copy_req <-- ~:(copy_req.value) ] ]);
   copy_req_back <== copy_req.value;
   let%hw copy_ack_s1 = preg copy_ack.value in
-  let%hw copy_ack_s2 = preg copy_ack_s1 in
+  let%hw copy_ack_s2 = if is Raw_copy_ack then copy_ack.value else preg copy_ack_s1 in
   let copied = Always.Variable.reg ~width:1 pix in
   ignore (copied.value -- "copied" : Signal.t);
-  let%hw take = copy_ack_s2 <>: copied.value in
-  let ctrl_pix = preg ~enable:take ctrl_snap -- "ctrl_pix" in
+  let%hw take = if is No_ack_wait then preg vblank_start else copy_ack_s2 <>: copied.value in
+  let ctrl_pix = preg ~enable:take (if is Live_shadow then ctrl_sys else ctrl_snap) -- "ctrl_pix" in
   let palette_pix =
-    List.mapi palette_snap ~f:(fun k s ->
+    List.mapi (if is Live_shadow then palette_sys else palette_snap) ~f:(fun k s ->
       preg ~spec:(reg_to pix 24 C.default_palette.(k)) ~enable:take s
       -- Printf.sprintf "palette_pix_%d" k)
   in
@@ -235,7 +299,9 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
   let frame = Always.Variable.reg ~width:16 pix in
   ignore (frame.value -- "frame" : Signal.t);
   Always.(compile [ when_ (tick &: vblank_start) [ frame <-- frame.value +:. 1 ] ]);
-  let%hw frame_gray = preg (frame.value ^: srl frame.value 1) in
+  let%hw frame_gray =
+    preg (if is Binary_frame then frame.value else frame.value ^: srl frame.value 1)
+  in
   let x4 =
     List.fold (List.range 0 pixel_latency) ~init:x ~f:(fun s k ->
       preg s -- Printf.sprintf "x_d%d" (k + 1))
@@ -279,8 +345,8 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
      counter, which can glitch while several counter bits change, and a
      glitch caught by the first flop is a false vblank (#46, found by
      cdc-check). *)
-  let%hw vblank_s1 = reg sys in_vblank_d in
-  let%hw vblank_s2 = reg sys vblank_s1 in
+  let%hw vblank_s1 = reg sys (if is Vblank_from_comparator then in_vblank else in_vblank_d) in
+  let%hw vblank_s2 = if is Vblank_one_ff then vblank_s1 else reg sys vblank_s1 in
   let%hw frame_s1 = reg sys frame_gray in
   let%hw frame_s2 = reg sys frame_s1 in
   let status =
@@ -303,7 +369,7 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
             mux2 (at (r.offset + (4 * k))) (uresize s 32) acc)
         | name -> mux2 (at r.offset) (constant name) acc)
   in
-  let reg_rdata = reg sys ~enable:i.reg_read read_value -- "reg_rdata" in
+  let reg_rdata = reg sys ~enable:(i.reg_read &: test_marker) read_value -- "reg_rdata" in
   let%hw mem_read_d = reg sys i.mem_read in
   let%hw read_was_mem = reg sys ~enable:(mem_read_d |: i.reg_read) mem_read_d in
   { O.rdata = mux2 read_was_mem mem_rdata reg_rdata
@@ -313,7 +379,7 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
   }
 ;;
 
-let hierarchical ?geometry ?pixel_domain scope i =
+let hierarchical ?test_mode ?mutation ?geometry ?pixel_domain scope i =
   let module H = Hierarchy.In_scope (I) (O) in
-  H.hierarchical ~scope ~name:"framebuffer" (create ?geometry ?pixel_domain) i
+  H.hierarchical ~scope ~name:"framebuffer" (create ?test_mode ?mutation ?geometry ?pixel_domain) i
 ;;

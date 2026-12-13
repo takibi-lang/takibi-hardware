@@ -9,6 +9,9 @@
 #   make board-sim  the generated iCEstick Verilog, firmware and UART at pin
 #                   level in Icarus Verilog (catches board-top problems);
 #                   board-sim-i9 does the same for the i9 (slow, in ci)
+#   make cdc-sim    the framebuffer's clock crossings in an asynchronous
+#                   Icarus bench over 256 seeds, after ten planted faults
+#                   fail (in ci)
 #   make names      naming discipline on the generated Verilog
 #   make langcheck  ASCII-only policy on all tracked files
 #   make selftest   negative tests for the checks themselves
@@ -107,6 +110,17 @@ cdc-check:
 	@for p in $(CDC_DESIGNS); do echo "== $$p"; $(MAKE) --no-print-directory -C $$p cdc-check || exit 1; done
 	@echo "== designs/soc_i9 FB=1"; $(MAKE) --no-print-directory -C designs/soc_i9 FB=1 BUILD=build-fb cdc-check
 
+# cdc-sim (issue #46 slice 3): the framebuffer's crossings in an asynchronous
+# Icarus bench (ip/fb/sim/tb_cdc.v: random clock phase and jitter, reset
+# release per domain, random synchroniser resolution, random register
+# traffic) over CDC_SIM_SEEDS seeds, after ten planted faults are shown to
+# fail for the rule each names (ip/fb/sim/cdc_sim.sh, fb_sim.exe cdc-tally)
+CDC_SIM_SEEDS ?= 256
+CDC_SIM_JOBS ?= $(shell nproc)
+cdc-sim:
+	dune build ./ip/fb/sim/fb_sim.exe ./ip/cdc/bin/cdc_check.exe
+	sh ip/fb/sim/cdc_sim.sh build/cdc_sim $(CDC_SIM_SEEDS) $(CDC_SIM_JOBS)
+
 board-sim:
 	$(MAKE) --no-print-directory -C designs/mcu board-sim
 
@@ -160,7 +174,7 @@ names:
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p names || exit 1; done
 	@$(MAKE) --no-print-directory -C designs/soc_i9 names
 
-ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check icebram-check ecpbram-check
+ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check cdc-sim icebram-check ecpbram-check
 
 dvi-i9-prog:
 	$(MAKE) --no-print-directory -C designs/dvi_i9 prog
@@ -222,4 +236,4 @@ clean:
 	dune clean
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p clean; done
 
-.PHONY: fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean
+.PHONY: cdc-sim fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean
