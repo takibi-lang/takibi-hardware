@@ -11,28 +11,43 @@
 
    - [Sync]: the first flop of a two-flop synchroniser. Its data input is
      the other domain's flop output or asynchronous source itself (no logic
-     in between), it has no clock enable, and its output drives exactly one
-     thing, the data input of a second flop in its own domain that has no
-     clock enable either. Several first flops fed from bits of one
-     register in one clock domain form a multi-bit synchroniser, which
+     in between but a one-input LUT that is a buffer or an inverter), it
+     has no clock enable, and its output drives exactly one thing, the
+     data input of a second flop in its own domain, on the same clock edge,
+     that has no clock enable either. Several first flops fed from bits of
+     one register in one clock domain form a multi-bit synchroniser, which
      passes only when that register is declared Gray-coded by its name
      ending in [_gray] (the randomized simulation of slice 3 checks the
-     property itself; a name cannot).
-   - [Handshake]: a flop that captures another clock domain's register
-     (a data bus) and whose cone also holds the output of an approved
-     synchroniser of its own domain: the capture is qualified by a
-     synchronised request (Fb.Framebuffer's shadow copy on [req]/[ack]).
-     The checker sees that the synchronised signal takes part in the
-     capture, not that the source holds still while it does; that is the
-     protocol's argument, written beside it in the RTL.
+     property itself; a name cannot). The source register must have a
+     designer-given name, or its bits could not be grouped.
+   - [Handshake]: a flop's data input whose cone holds exactly one bit of
+     another clock domain, a plain flop output there (one bit of a data
+     bus), with a synchronised qualifier: on its clock enable, which holds
+     nothing of the other domain, or, when Yosys folded the hold
+     multiplexer into the data input, in that cone (Fb.Framebuffer's
+     shadow copy on [req]/[ack]). The checker sees that the synchronised
+     signal gates the capture, not that the source holds still while it
+     does; that is the protocol's argument, written beside it in the RTL.
 
-   Anything else fails: an unsynchronised crossing, logic or fan-out
-   between the two flops of a synchroniser, a synchroniser flop with an
-   enable, a multi-bit synchroniser of a register not declared Gray, an
-   asynchronous source captured by anything but a synchroniser, and a
-   reset (LSR) from another domain. Block RAMs with ports on two clocks
-   (dual-clock memories) are listed: each port's pins are checked in its
-   own domain, and the memory array is the crossing.
+   Listed, not crossings: outputs of one PLL whose dividers divide each
+   other (an integer frequency ratio: ordinary synchronous paths, timed by
+   place and route, which slice 2 checks), and input pins declared
+   synchronous I/O by their whole port name (--io-sync; each such pin must
+   be captured in one domain only).
+
+   Anything else fails: an unsynchronised crossing, logic, fan-out or a
+   clock-edge change between the two flops of a synchroniser, a
+   synchroniser flop with an enable, a multi-bit synchroniser of a
+   register not declared Gray, an asynchronous source captured by anything
+   but a synchroniser, a reset (LSR) from another domain, and a
+   combinational loop. Block RAMs with ports on two clocks (dual-clock
+   memories) are listed: each port's pins are checked in its own domain,
+   and the memory array is the crossing (tearing, the framebuffer's case;
+   an asynchronous FIFO's storage would also pass here, its pointers not).
+
+   Not checked: reconvergence, two separately synchronised signals of one
+   source domain combined in the destination (each arrives in its own
+   cycle); a register's encoding (only its name).
 
    Cell types the checker does not know make it fail rather than guess. *)
 open! Base
@@ -146,6 +161,25 @@ let bit_name nl b =
   match Hashtbl.find nl.names b with
   | None | Some [] -> Printf.sprintf "bit %d" b
   | Some l ->
+    (* Prefer a visible name that a designer gave (see [anonymous]). *)
+    let given s =
+      let leaf =
+        let b = match String.rsplit2 s ~on:'[' with Some (b, _) -> b | None -> s in
+        match String.rsplit2 b ~on:'.' with
+        | Some (_, l) -> l
+        | None -> b
+      in
+      not
+        (String.is_prefix s ~prefix:"~"
+         || String.is_prefix leaf ~prefix:"$"
+         || (String.is_prefix leaf ~prefix:"_"
+             && String.for_all (String.drop_prefix leaf 1) ~f:Char.is_digit))
+    in
+    let l =
+      match List.filter l ~f:given with
+      | [] -> l
+      | g -> g
+    in
     (match List.filter l ~f:(fun s -> not (String.is_prefix s ~prefix:"~")) with
      | [] -> List.hd_exn l
      | v -> List.min_elt v ~compare:(fun a b -> Int.compare (String.length a) (String.length b))
@@ -190,7 +224,13 @@ let dp16kd_clock pin =
 
 let role c =
   match c.kind with
-  | "LUT4" | "PFUMX" | "L6MUX21" | "CCU2C" | "MULT18X18D" -> Comb
+  | "LUT4" | "PFUMX" | "L6MUX21" | "CCU2C" -> Comb
+  | "MULT18X18D" ->
+    (* Combinational only with every register bypassed. *)
+    if List.for_all c.params ~f:(fun (k, v) ->
+         (not (String.is_prefix k ~prefix:"REG_")) || String.equal v "NONE")
+    then Comb
+    else fail "cdc_check: %s: a registered MULT18X18D is not modelled" c.name
   | "TRELLIS_FF" -> Seq (fun p -> if String.equal p "CLK" then None else Some "CLK")
   | "ODDRX1F" -> Seq (fun p -> if String.equal p "SCLK" then None else Some "SCLK")
   | "DP16KD" -> Seq dp16kd_clock
@@ -285,11 +325,15 @@ let comb_inputs c =
 ;;
 
 (* The domains a bit depends on, through combinational logic. *)
+let in_progress = Hash_set.create (module Int)
+
 let rec bit_domains t b =
   match Hashtbl.find t.memo b with
   | Some s -> s
   | None ->
-    Hashtbl.set t.memo ~key:b ~data:(Set.empty (module Domain));
+    if Hash_set.mem in_progress b
+    then fail "cdc_check: combinational loop through %s" (bit_name t.nl b);
+    Hash_set.add in_progress b;
     let s =
       match Hashtbl.find t.drivers b with
       | None ->
@@ -318,6 +362,7 @@ let rec bit_domains t b =
                | Comb -> bits_domains t (comb_inputs c)
                | _ -> Set.empty (module Domain))))
     in
+    Hash_set.remove in_progress b;
     Hashtbl.set t.memo ~key:b ~data:s;
     s
 
@@ -348,6 +393,29 @@ let reaches t b ~targets =
            | _ -> false))
   in
   go b
+;;
+
+(* The foreign-domain sequential outputs and sources in a pin's cone. *)
+let foreign_source_bits t bits ~foreign =
+  let seen = Hash_set.create (module Int) in
+  let out = ref [] in
+  let rec go b =
+    if not (Hash_set.mem seen b)
+    then (
+      Hash_set.add seen b;
+      match Hashtbl.find t.drivers b with
+      | None -> if Hashtbl.mem t.nl.inputs b then out := b :: !out
+      | Some d ->
+        (match output_domain t d with
+         | Some dom -> if Set.mem foreign dom then out := b :: !out
+         | None ->
+           let c = t.nl.cells.(d.cell) in
+           (match role c with
+            | Comb -> List.iter (comb_inputs c) ~f:(function Net n -> go n | Const -> ())
+            | _ -> ())))
+  in
+  List.iter bits ~f:(function Net n -> go n | Const -> ());
+  !out
 ;;
 
 (* The foreign-domain registers and sources in a pin's cone, by name. *)
@@ -401,6 +469,35 @@ let ff_no_enable c =
 ;;
 
 let q_net c = match conn1 c "Q" with Some (Net n) -> Some n | _ -> None
+
+(* LUT4 INIT, bit i the output for inputs (D C B A) = i: a buffer or an
+   inverter of input k whatever the other inputs are. *)
+let lut_is_buffer_or_inverter c k =
+  match param c "INIT" with
+  | None -> false
+  | Some init ->
+    let bits = String.filter init ~f:(fun ch -> Char.equal ch '0' || Char.equal ch '1') in
+    if String.length bits <> 16
+    then false
+    else (
+      let out i = Char.equal bits.[15 - i] '1' in
+      let input i = (i lsr k) land 1 = 1 in
+      List.for_all (List.init 16 ~f:Fn.id) ~f:(fun i -> Bool.equal (out i) (input i))
+      || List.for_all (List.init 16 ~f:Fn.id) ~f:(fun i -> Bool.equal (out i) (not (input i))))
+;;
+(* A Yosys-generated or HardCaml-numbered name (every flop must be named,
+   AGENTS.md, so a source register named like this is a naming gap). *)
+let anonymous name =
+  let leaf =
+    match String.rsplit2 (base_name name) ~on:'.' with
+    | Some (_, l) -> l
+    | None -> base_name name
+  in
+  String.is_prefix name ~prefix:"~"
+  || String.is_prefix leaf ~prefix:"$"
+  || (String.is_prefix leaf ~prefix:"_" && String.for_all (String.drop_prefix leaf 1) ~f:Char.is_digit)
+;;
+
 let reg_name t c = match q_net c with Some n -> bit_name t.nl n | None -> c.name
 
 (* Clocks from one PLL are related: their paths are timed by place and
@@ -414,9 +511,30 @@ let pll_of t = function
   | Async _ -> None
 ;;
 
+(* Two outputs of one PLL whose frequencies are in an integer ratio (the
+   output dividers divide each other): every edge of the slower clock
+   coincides with an edge of the faster one, so their paths are ordinary
+   synchronous paths for place and route to time. Any other pair of
+   outputs (a fractional ratio) is a crossing like unrelated clocks. *)
+let pll_divider t = function
+  | Clock n ->
+    (match Hashtbl.find t.drivers n with
+     | Some d ->
+       Option.bind (param t.nl.cells.(d.cell) (base_name d.pin ^ "_DIV")) ~f:(fun v ->
+         (* Yosys writes integer parameters as 32 binary digits. *)
+         if String.length v = 32 && String.for_all v ~f:(fun c -> Char.equal c '0' || Char.equal c '1')
+         then Int.of_string_opt ("0b" ^ v)
+         else Int.of_string_opt v)
+     | None -> None)
+  | Async _ -> None
+;;
+
 let related t a b =
   match pll_of t a, pll_of t b with
-  | Some x, Some y -> x = y
+  | Some x, Some y when x = y ->
+    (match pll_divider t a, pll_divider t b with
+     | Some p, Some q when p > 0 && q > 0 -> p % q = 0 || q % p = 0
+     | _ -> false)
   | _ -> false
 ;;
 
@@ -425,7 +543,7 @@ let related t a b =
 let io_synchronous ~io_sync = function
   | Async s ->
     String.is_prefix s ~prefix:"pin "
-    && List.exists io_sync ~f:(fun p -> String.is_substring s ~substring:p)
+    && List.mem io_sync (base_name (String.drop_prefix s 4)) ~equal:String.equal
   | Clock _ -> false
 ;;
 
@@ -434,6 +552,7 @@ let check ?(io_sync = []) nl =
   let related_paths = Hashtbl.create (module String) in
   let sync_io = Hashtbl.create (module String) in
   let per_domain = Hashtbl.create (module String) in
+  let io_domains = Hashtbl.create (module String) in
   let cells = nl.cells in
   let syncs = ref [] in
   let handshakes = ref [] in
@@ -470,6 +589,7 @@ let check ?(io_sync = []) nl =
                    false)
                  else if io_synchronous ~io_sync d
                  then (
+                   Hashtbl.add_multi io_domains ~key:(domain_name t d) ~data:(domain_name t own);
                    Hashtbl.update sync_io (domain_name t d ^ " -> " ^ domain_name t own)
                      ~f:(fun n -> Option.value n ~default:0 + 1);
                    false)
@@ -494,8 +614,9 @@ let check ?(io_sync = []) nl =
                 && String.equal s.pin "DI"
                 && Option.equal equal_domain (own_domain c2 "CLK") (Some own)
                 && ff_no_enable c2
+                && Option.equal String.equal (param c "CLKMUX") (param c2 "CLKMUX")
              then Ok (s.cell, src, Set.choose_exn foreign)
-             else Error "logic, an enable or another domain between the synchroniser's two flops"
+             else Error "logic, an enable, another domain or another clock edge between the synchroniser's two flops"
            | Some _ -> Error "the synchroniser's first flop drives more than one input"
            | None -> Error "the synchroniser's first flop drives nothing"))
     in
@@ -509,12 +630,15 @@ let check ?(io_sync = []) nl =
         let src =
           match Hashtbl.find t.drivers src with
           | Some d when String.equal t.nl.cells.(d.cell).kind "LUT4" ->
-            (match
-               List.filter (comb_inputs t.nl.cells.(d.cell)) ~f:(function
-                 | Net _ -> true
-                 | Const -> false)
-             with
-             | [ Net n ] -> n
+            let l = t.nl.cells.(d.cell) in
+            let nets =
+              List.filter_map [ 0, "A"; 1, "B"; 2, "C"; 3, "D" ] ~f:(fun (k, pin) ->
+                match conn1 l pin with
+                | Some (Net n) -> Some (k, n)
+                | _ -> None)
+            in
+            (match nets with
+             | [ (k, n) ] when lut_is_buffer_or_inverter l k -> n
              | _ -> src)
           | _ -> src
         in
@@ -538,6 +662,14 @@ let check ?(io_sync = []) nl =
         let src_name = bit_name nl src in
         (match dom with
          | Clock _ ->
+           if anonymous src_name
+           then
+             failures :=
+               { sink
+               ; detail =
+                   "synchroniser of an unnamed register: its other bits, if any, cannot be grouped"
+               }
+               :: !failures;
            let key = base_name src_name ^ "|" ^ domain_name t dom in
            Hashtbl.add_multi groups ~key ~data:sink
          | Async _ -> ());
@@ -556,15 +688,41 @@ let check ?(io_sync = []) nl =
                 (List.length data)
           }
           :: !failures));
+  Hashtbl.iteri io_domains ~f:(fun ~key ~data ->
+    match List.dedup_and_sort data ~compare:String.compare with
+    | [ _ ] -> ()
+    | l ->
+      failures :=
+        { sink = key
+        ; detail = "declared synchronous I/O captured in several domains: " ^ String.concat ~sep:", " l
+        }
+        :: !failures);
   (* Pass 2: captures qualified by a synchronised handshake. *)
   List.iter (List.rev !rest) ~f:(fun (i, _pin, bits, own, foreign, sink, why) ->
     let c = cells.(i) in
-    let has_async = Set.exists foreign ~f:(function Async _ -> true | Clock _ -> false) in
+    (* A handshake capture: a flop's data input whose cone holds exactly
+       one bit of another domain, a plain flop output there; and the
+       synchronised qualifier on its clock enable (with nothing of the
+       other domain in it), or, when the hold multiplexer was folded into
+       the data input, in that cone. *)
     let qualified =
-      (not has_async)
-      && List.exists
-           (List.concat [ bits; conn c "CE"; conn c "DI" ])
-           ~f:(function Net n -> reaches t n ~targets:sync_outputs | Const -> false)
+      String.equal c.kind "TRELLIS_FF"
+      && String.equal _pin "DI"
+      && (match foreign_source_bits t bits ~foreign with
+          | [ b ] ->
+            (match Hashtbl.find t.drivers b with
+             | Some d ->
+               String.equal cells.(d.cell).kind "TRELLIS_FF"
+               && (match output_domain t d with Some (Clock _) -> true | _ -> false)
+             | None -> false)
+          | _ -> false)
+      &&
+      if ff_no_enable c
+      then List.exists bits ~f:(function Net n -> reaches t n ~targets:sync_outputs | Const -> false)
+      else (
+        let ce = conn c "CE" in
+        Set.is_empty (Set.inter (bits_domains t ce) foreign)
+        && List.exists ce ~f:(function Net n -> reaches t n ~targets:sync_outputs | Const -> false))
     in
     let from = String.concat ~sep:", " (List.map (Set.to_list foreign) ~f:(domain_name t)) in
     if qualified

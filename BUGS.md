@@ -149,6 +149,33 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0062: an even number of shadow writes in one frame cancelled the copy
+
+- Date: 2026-12-12
+- Project: ip/fb (takibi-lang/takibi #1628, takibi-hardware #46)
+- Found at: review (the independent review of the #46 slice 1 commit,
+  reading framebuffer.ml's req/ack handshake); Catchable at: S1
+- Class: logic
+- Symptom: none observed: every test wrote CTRL and PALETTE in odd
+  numbers per frame (16 palette entries plus CTRL at start-up, one entry
+  mid-frame). With two writes in one frame, frame 2 of the scanout test
+  shows the old palette (38169 pixel errors).
+- Cause: each shadow write flipped [req]; the pixel side copies when its
+  synchronised [req] differs from [ack]. Two writes between two vertical
+  blanks return [req] to its old value, so nothing is copied until a later
+  odd write. The comment also claimed the shadow registers were stable
+  for two pixel clocks at the copy, which holds only for the write that
+  raised the request.
+- Fix: [req] toggles once per copy: a write sets [dirty]; when no request
+  is outstanding ([req] equals [ack] synchronised back into the system
+  clock through two flops), a dirty shadow toggles [req]. Writes while a
+  request is outstanding keep [dirty], so a second copy follows. The
+  comment now states the one-frame torn capture a write in the copy cycle
+  can cause and that the next blank repairs it.
+- Regression: test_fb.ml "scanout matches the model" now writes
+  palette[3] and palette[4] in the same frame (fails with the old RTL:
+  0 0 38169 0).
+
 ### B-0061: framebuffer vblank status synchronised from a comparator, not a flop
 
 - Date: 2026-12-12

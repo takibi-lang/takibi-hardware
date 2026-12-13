@@ -229,8 +229,10 @@ let%expect_test "pixel memory: words, halfwords, bytes, out of range" =
      written as words, then partly overwritten by bytes and halfwords;
    - frame 0 is black (the reset CTRL until the first vertical blank);
    - frame 1 shows the image;
-   - in the middle of frame 1, palette[3] changes: frame 1 keeps the old
-     colour, frame 2 shows the new one;
+   - in the middle of frame 1, palette[3] and palette[4] change (two
+     writes in one frame, B-0062: an even number of writes once cancelled
+     the copy request): frame 1 keeps the old colours, frame 2 shows the
+     new ones;
    - in the middle of frame 2, CTRL.TEST is set: frame 3 shows colour bars.
    Returns a function giving the per-frame errors against the model with
    a nibble order, and STATUS.FRAME read at the end. The capture runs once
@@ -266,10 +268,12 @@ let scanout () =
   and vt = Dvi.Video_timing.v_total mode in
   let frame_cycles = 5 * ht * vt in
   let new_colour = 0x13579b in
+  let new_colour4 = 0x2468ac in
   let n = ref 0 in
   let cycle () =
     idle b;
     if !n = (frame_cycles * 3 / 2) then request b ~kind:`Reg_write ~addr:(pal 3) ~wdata:new_colour ();
+    if !n = (frame_cycles * 3 / 2) + 10 then request b ~kind:`Reg_write ~addr:(pal 4) ~wdata:new_colour4 ();
     if !n = (frame_cycles * 5 / 2) then request b ~kind:`Reg_write ~addr:(C.offset "ctrl") ~wdata:3 ();
     Int.incr n;
     (* both pixel-side domains leave reset together *)
@@ -305,6 +309,7 @@ let scanout () =
     then (
       model.enable <- f >= 1;
       model.palette.(3) <- (if f >= 2 then new_colour else palette1.(3));
+      model.palette.(4) <- (if f >= 2 then new_colour4 else palette1.(4));
       model.test <- f >= 3;
       let want = Fb.Fb_model.pixel ~nibble_order g model ~x ~y in
       let got =

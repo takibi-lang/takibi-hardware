@@ -21,13 +21,16 @@
    block, so byte and halfword writes need no read-modify-write); each has one port on
    [clock] that reads or writes and one read port on [pixel_clock].
 
-   CTRL and PALETTE are written into shadow registers on [clock]; each
-   write flips [req]. The pixel side synchronises [req] through two flops
-   and, at the first cycle of vertical blank, copies the shadow registers
-   if [req] differs from its [ack]; so a frame never mixes two palettes.
-   The shadow registers have been stable for at least two pixel clocks
-   when the copy sees the new [req]. A write that lands in the copy cycle
-   itself flips [req] again, so the next blank copies the settled value.
+   CTRL and PALETTE are written into shadow registers on [clock]. A write
+   marks them dirty; when no copy request is outstanding ([req] equals
+   [ack] synchronised back through two flops), a dirty shadow toggles
+   [req]. The pixel side synchronises [req] through two flops and, at the
+   first cycle of vertical blank, copies the shadow registers if [req]
+   differs from its [ack], then sets [ack] to it; so a frame never mixes
+   two palettes. Only the write that raised the request is known to be
+   two pixel clocks old at the copy: a later write can land in the copy
+   cycle and be captured torn for that one frame, but it left [dirty]
+   set, so the next blank copies the settled value.
    STATUS crosses the other way: IN_VBLANK through two flops, the frame
    counter as a Gray code through two flops.
 
@@ -190,9 +193,25 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
     && (C.field "palette" "green").lsb = 8
     && (C.field "palette" "red").lsb = 16);
   let any_shadow_write = reduce ~f:( |: ) (ctrl_write :: palette_writes) in
+  (* The request toggles once per copy, not once per write (B-0062): a
+     write sets [dirty]; when no request is outstanding ([req] equals the
+     pixel side's [ack], synchronised back) a dirty shadow raises a new
+     request. Writes while one is outstanding leave [dirty] set, so a
+     second copy follows the first. *)
   let req = Always.Variable.reg ~width:1 sys in
   ignore (req.value -- "req" : Signal.t);
-  Always.(compile [ when_ any_shadow_write [ req <-- ~:(req.value) ] ]);
+  let dirty = Always.Variable.reg ~width:1 sys in
+  ignore (dirty.value -- "dirty" : Signal.t);
+  let ack_back = wire 1 in
+  let%hw ack_s1 = reg sys ack_back in
+  let%hw ack_s2 = reg sys ack_s1 in
+  let%hw idle = req.value ==: ack_s2 in
+  Always.(
+    compile
+      [ if_ (idle &: (dirty.value |: any_shadow_write))
+          [ req <-- ~:(req.value); dirty <--. 0 ]
+          [ when_ any_shadow_write [ dirty <--. 1 ] ]
+      ]);
   (* Pixel side: copy at the start of vertical blank *)
   let%hw in_vblank = y >=:. g.height in
   let%hw in_vblank_d = preg in_vblank in
@@ -209,6 +228,7 @@ let create ?(geometry = C.stage1) ?(pixel_domain = `Enable) scope (i : _ I.t) =
       -- Printf.sprintf "palette_pix_%d" k)
   in
   Always.(compile [ when_ (tick &: take) [ ack <-- req_s2 ] ]);
+  ack_back <== ack.value;
   let frame = Always.Variable.reg ~width:16 pix in
   ignore (frame.value -- "frame" : Signal.t);
   Always.(compile [ when_ (tick &: vblank_start) [ frame <-- frame.value +:. 1 ] ]);
