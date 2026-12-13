@@ -1,5 +1,5 @@
 (* cdc_check.exe NETLIST.json [--io-sync PIN]... [--related PIN,PIN]... [--allow-test-build]: the
-   structural CDC check (#46). --io-sync names an input pin (by substring)
+   structural CDC check (#46). --io-sync names a top input port (its exact name, any bit)
    that is synchronous to the clock of the flop that captures it, an
    interface timed by its I/O constraints (SDRAM data). Exit 1 on a
    crossing outside the approved shapes. --related declares two top clock
