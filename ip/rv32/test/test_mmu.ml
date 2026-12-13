@@ -326,13 +326,104 @@ let%expect_test "Sv32: random programs under random page tables, in lockstep" =
   (* memory with random wait states (#26) *)
   run_random ~wait_states:true ~dual_read:true ~fetch_overlap:true ~seed:4 ();
   [%expect {|
-    100 programs, 53580 instructions, 0 failures
+    100 programs, 53594 instructions, 0 failures
     entries: M:11 M:12 M:13 M:15 M:2 M:3 M:8 M:9 S:12 S:13 S:15 S:2 S:8 S:9
-    100 programs, 52651 instructions, 0 failures
+    100 programs, 52721 instructions, 0 failures
     entries: M:11 M:12 M:13 M:15 M:2 M:3 M:8 M:9 S:12 S:13 S:15 S:2 S:8 S:9
-    100 programs, 53651 instructions, 0 failures
+    100 programs, 53672 instructions, 0 failures
     entries: M:11 M:12 M:13 M:15 M:2 M:3 M:8 M:9 S:12 S:13 S:15 S:2 S:8 S:9
-    100 programs, 53706 instructions, 0 failures
+    100 programs, 53748 instructions, 0 failures
     entries: M:11 M:12 M:13 M:15 M:2 M:3 M:8 M:9 S:12 S:13 S:15 S:2 S:8 S:9
+    |}]
+;;
+
+(* D71 3a: fetch translation is registered and a fetch in the page of the
+   last translated fetch reuses its frame. A translation change must end
+   that reuse: S-mode code in VA page 0x2000 remaps its own page to
+   another frame (0x6000, other code at the same offsets), either by
+   rewriting its PTE + SFENCE.VMA or by switching satp to a second table,
+   and the next sequential fetch must come from the new frame. Both
+   frames report which one ran by storing 0x11 (old) or 0x55 (new). *)
+let remap_own_page ~via_satp ~fetch_overlap =
+  let image = Array.create ~len:(mem_bytes / 4) 0 in
+  let put at words = List.iteri words ~f:(fun k wd -> image.((at / 4) + k) <- wd) in
+  let root2 = 0x5000
+  and l0b = 0x7000
+  and frame2 = 0x6000
+  and out_va = 0x18f00
+  and out_pa = l0 + 0xf00 in
+  let satp_of table = 0x8000_0000 lor (table lsr 12) in
+  (* the M setup: satp, MPP = S, mret to the body *)
+  put
+    0
+    (A.li 5 (satp_of root)
+     @ [ A.csrw C.satp 5 ]
+     @ A.li 5 0x800
+     @ [ A.csrw C.mstatus 5 ]
+     @ A.li 5 body_at
+     @ [ A.csrw C.mepc 5; A.mret ]);
+  (* tables: VA 0x2000 -> the body (old) or frame2 (new); VA 0x18000 ->
+     the level-0 table (RW), where the result is stored *)
+  put root [ pte ~pa:l0 v ];
+  put (l0 + 8) [ pte ~pa:body_at (v lor r lor x lor a_) ];
+  put (l0 + (4 * 0x18)) [ pte ~pa:l0 (v lor r lor w lor a_ lor d) ];
+  put root2 [ pte ~pa:l0b v ];
+  put (l0b + 8) [ pte ~pa:frame2 (v lor r lor x lor a_) ];
+  put (l0b + (4 * 0x18)) [ pte ~pa:l0 (v lor r lor w lor a_ lor d) ];
+  let remap =
+    if via_satp
+    then A.li 6 (satp_of root2) @ [ A.csrw C.satp 6 ]
+    else
+      A.li 6 (pte ~pa:frame2 (v lor r lor x lor a_))
+      @ A.li 7 0x18000
+      @ [ A.sw 6 7 8; A.sfence_vma 0 0 ]
+  in
+  let tail value = A.li 5 value @ A.li 8 out_va @ [ A.sw 5 8 0; A.jal 0 0 ] in
+  put body_at (remap @ tail 0x11);
+  (* the new frame holds the same remap code: the model has no TLB and
+     fetches from it as soon as the PTE is written, the core only after
+     SFENCE.VMA *)
+  put frame2 (remap @ tail 0x55);
+  let sim =
+    H.create_sim
+      ~zicsr:true
+      ~dual_read:true
+      ~fetch_overlap
+      ~m:true
+      ~a:true
+      ~s:true
+      ~reset_pc:0
+      ~base:Rv32i
+      ()
+  in
+  let res =
+    H.run
+      ~sim
+      ~zicsr:true
+      ~m:true
+      ~a:true
+      ~s:true
+      ~stop_on_write:out_pa
+      ~base:Rv32i
+      ~mem_bytes
+      ~max_cycles:20_000
+      (Array.to_list image)
+  in
+  printf
+    "%s, fetch_overlap %b: stored 0x%x, mismatch %s\n"
+    (if via_satp then "satp switch" else "PTE + SFENCE.VMA")
+    fetch_overlap
+    (Option.value res.stop_value ~default:(-1))
+    (Option.value res.mismatch ~default:"none")
+;;
+
+let%expect_test "a translation change ends the reuse of the fetch frame" =
+  List.iter [ false; true ] ~f:(fun via_satp ->
+    List.iter [ false; true ] ~f:(fun fetch_overlap -> remap_own_page ~via_satp ~fetch_overlap));
+  [%expect {|
+    PTE + SFENCE.VMA, fetch_overlap false: stored 0x55, mismatch none
+    PTE + SFENCE.VMA, fetch_overlap true: stored 0x55, mismatch none
+    satp switch, fetch_overlap false: stored 0x55, mismatch none
+    satp switch, fetch_overlap true: stored 0x55, mismatch none
     |}]
 ;;

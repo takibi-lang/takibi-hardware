@@ -660,11 +660,34 @@ let create
   let%hw data_store = dec.store |: dec.sc |: dec.amo in
   let itlb_ok, itlb_pa = lookup itlb pc.value ~is_fetch:vdd ~is_store:gnd ~eff:priv in
   let dtlb_ok, dtlb_pa = lookup dtlb daddr ~is_fetch:gnd ~is_store:data_store ~eff:data_priv in
-  let%hw itlb_ok = itlb_ok in
   let%hw dtlb_ok = dtlb_ok in
-  let%hw fetch_pa = mux2 fetch_xlate itlb_pa pc.value in
+  (* Fetch translation is registered (timing, D71: the ITLB compare sat
+     on the fetch decision and the clock enables behind it). [itlb_ok_q]
+     and [itlb_pa_q] hold the lookup of the pc in the previous cycle;
+     they are used only when that cycle was a Fetch of the same
+     instruction with nothing changed ([xlate_fresh]). A fetch in the page
+     of the last translated fetch ([page_ok], [fetch_vpage]) reuses that
+     page's frame ([fetch_page]) without a lookup; any trap, xRET, CSR
+     instruction, SFENCE.VMA or page walk clears [page_ok]. So a fetch
+     pays one cycle only when it enters another page or follows such an
+     event. *)
+  let%hw itlb_ok_q = reg spec itlb_ok in
+  let%hw itlb_pa_q = reg spec itlb_pa in
+  let%hw_var xlate_fresh = Always.Variable.reg ~width:1 spec in
+  let%hw_var page_ok = Always.Variable.reg ~width:1 spec in
+  let%hw_var fetch_vpage = Always.Variable.reg ~width:20 spec in
+  let%hw_var fetch_page = Always.Variable.reg ~width:20 spec in
+  let%hw same_page = page_ok.value &: (fetch_vpage.value ==: pc.value.:[31, 12]) in
+  let%hw fetch_pa =
+    mux2
+      fetch_xlate
+      (mux2 same_page (fetch_page.value @: pc.value.:[11, 0]) itlb_pa_q)
+      pc.value
+  in
   let%hw data_pa = mux2 data_xlate dtlb_pa daddr in
-  let%hw fetch_ready = ~:fetch_xlate |: itlb_ok in
+  let%hw fetch_ready = ~:fetch_xlate |: same_page |: (xlate_fresh.value &: itlb_ok_q) in
+  (* a fresh lookup that misses (or would fault) walks *)
+  let%hw fetch_walk = fetch_xlate &: ~:same_page &: xlate_fresh.value &: ~:itlb_ok_q in
   let%hw data_ready = ~:data_xlate |: dtlb_ok in
   (* The page-table walk: the virtual address and the kind of access
      (0 fetch, 1 load, 2 store/AMO). *)
@@ -721,7 +744,6 @@ let create
      sequential instruction in the same page uses the page of the current
      one (recorded when it was fetched), so it needs no TLB lookup and no
      new permission check. *)
-  let%hw_var fetch_page = Always.Variable.reg ~width:20 spec in
   let%hw overlap_same_page = ~:taken &: (pc.value.:[11, 2] <>:. 0x3ff) in
   let%hw overlap_ok =
     if fetch_overlap
@@ -1005,9 +1027,17 @@ let create
                   [ if_
                       fetch_ready
                       [ mem_read <-- vdd
-                      ; when_ i.mem_ready [ fetch_page <-- fetch_pa.:[31, 12]; sm.set_next Decode ]
+                      ; when_
+                          i.mem_ready
+                          [ fetch_page <-- fetch_pa.:[31, 12]
+                          ; fetch_vpage <-- pc.value.:[31, 12]
+                          ; sm.set_next Decode
+                          ]
                       ]
-                      [ walk_va <-- pc.value; walk_kind <--. 0; sm.set_next Ptw_l1 ]
+                      [ when_
+                          fetch_walk
+                          [ walk_va <-- pc.value; walk_kind <--. 0; sm.set_next Ptw_l1 ]
+                      ]
                   ]
               ] )
           ; ( Decode
@@ -1220,6 +1250,31 @@ let create
                  ; when_ (ssip_req.value |: ssip_in) [ ssip <-- vdd ]
                  ]
                  [ when_ ssip_in [ ssip_req <-- vdd ] ]
+             ])
+         else proc [])
+      ; (* fetch translation state (see [xlate_fresh]) *)
+        (if s
+         then (
+           let walking =
+             List.map
+               State.[ Ptw_l1; Ptw_l1_data; Ptw_l1_check; Ptw_l0; Ptw_l0_data; Ptw_l0_check ]
+               ~f:sm.is
+             |> reduce ~f:( |: )
+           in
+           let event =
+             retire_trap.value
+             |: (sm.is Execute &: (dec.csr |: dec.mret |: dec.sret |: dec.sfence_vma))
+             |: walking
+           in
+           proc
+             [ xlate_fresh <-- (sm.is Fetch &: ~:event)
+             ; if_
+                 event
+                 [ page_ok <-- gnd ]
+                 [ when_
+                     (sm.is Fetch &: fetch_xlate &: fetch_ready &: i.mem_ready)
+                     [ page_ok <-- vdd ]
+                 ]
              ])
          else proc [])
       ]);
