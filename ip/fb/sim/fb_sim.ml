@@ -190,6 +190,18 @@ let cdc_tally build seeds =
   let base_struct = struct_failures build "baseline" in
   if not (List.is_empty base_struct)
   then bad "FAIL cdc-sim: the baseline fails the structural check (%d)" (List.length base_struct);
+  (* B-0064: the memories must be there, each read in the pixel domain;
+     a test build that loses one (as the test mode once lost the pixel
+     memory) would pass the other checks with less to check *)
+  let report = In_channel.read_lines (build ^ "/struct/baseline/report.txt") in
+  List.iter [ "palette_ram"; "fb_mem" ] ~f:(fun m ->
+    let n =
+      List.count report ~f:(fun l ->
+        String.is_substring l ~substring:m
+        && String.is_substring l ~substring:"read asynchronously in clock pixel_clock")
+    in
+    printf "baseline dual-clock RAM cells %s: %d\n" m n;
+    if n = 0 then bad "FAIL cdc-sim: the baseline has no dual-clock %s read in the pixel domain" m);
   printf "%-2s %-24s %-14s %s\n" "" "control" "rule" "caught";
   List.iter controls ~f:(fun (letter, name, expect) ->
     match expect with

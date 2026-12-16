@@ -168,10 +168,9 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
   did not see it: no test read pixel memory back in the test mode.
 - Fix: every word is in range when `words` is a power of two (the
   comparison is kept for stage1, whose generated Verilog is unchanged).
-- Regression: cdc-sim's structural baseline now lists the test-mode pixel
-  RAMs as dual-clock RAMs (70) and the palette RAM read by a pixel-domain
-  address; a vanished memory would drop that count (seen in the report,
-  not yet enforced by the tally).
+- Regression: cdc-tally requires the structural baseline to list
+  dual-clock RAM cells of both fb_mem and palette_ram read in the pixel
+  domain (64 and 6 now); before the fix the baseline listed none.
 
 ### B-0063: a shadow write in the framebuffer copy cycle could tear one palette entry
 
