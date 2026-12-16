@@ -65,9 +65,20 @@ verilate:
 prog: all names
 	openFPGALoader -b colorlight-i9 $(BUILD)/top.bit
 
+# hdmi-check (#47): load the bars into SRAM, capture the HDMI output with
+# the attached UVC dongle (scripts/hdmi_capture.sh) and check the eight
+# bars (ip/hdmi). Needs the board: the caller holds the fpga-i9 lease
+# (Takibi's `scripts/fpga_i9.sh hdmi-dvi`) and sets FPGA_I9_LEASE_HELD=1.
+hdmi-check: all
+	@test "$(FPGA_I9_LEASE_HELD)" = 1 || { echo "FAIL hdmi-check: hold the fpga-i9 lease and set FPGA_I9_LEASE_HELD=1" >&2; exit 1; }
+	cd $(ROOT) && dune build ./ip/hdmi/hdmi_check.exe
+	openFPGALoader -b colorlight-i9 $(BUILD)/top.bit
+	$(ROOT)/scripts/hdmi_capture.sh $(BUILD)/hdmi.ppm
+	$(ROOT)/_build/default/ip/hdmi/hdmi_check.exe bars $(BUILD)/hdmi.ppm
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all fmax-seed resources names test verilate prog clean
+.PHONY: all fmax-seed resources names test verilate prog hdmi-check clean
 
 include $(ROOT)/mk/cdc.mk

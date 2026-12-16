@@ -1,0 +1,8 @@
+; The HDMI capture check (#47): hdmi_check.exe reads a frame captured by
+; scripts/hdmi_capture.sh and compares it with the expected picture.
+
+(executable
+ (name hdmi_check)
+ (libraries dvi base stdio)
+ (preprocess
+  (pps ppx_jane)))
