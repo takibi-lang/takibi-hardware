@@ -40,8 +40,11 @@
    synchroniser flop with an enable, a multi-bit synchroniser of a
    register not declared Gray, an asynchronous source captured by anything
    but a synchroniser, a reset (LSR) from another domain, and a
-   combinational loop. Block RAMs with ports on two clocks (dual-clock
-   memories) are listed: each port's pins are checked in its own domain,
+   combinational loop. Block RAMs with ports on two clocks, and
+   distributed RAMs (TRELLIS_DPR16X4) written on one clock and read by
+   addresses of exactly one other (dual-clock memories) are listed: each
+   port's pins are checked in its own domain, a distributed RAM's read
+   data belongs to its reading domain,
    and the memory array is the crossing (tearing, the framebuffer's case;
    an asynchronous FIFO's storage would also pass here, its pointers not).
 
@@ -327,6 +330,19 @@ let comb_inputs c =
   |> List.concat
 ;;
 
+let dpr_write_domain c =
+  match conn1 c "WCK" with
+  | Some (Net n) -> Set.singleton (module Domain) (Clock n)
+  | _ -> Set.empty (module Domain)
+;;
+
+(* A distributed RAM written on one clock and read (asynchronously) by
+   addresses of exactly one other clock domain. *)
+let dual_clock_dpr w r =
+  Set.length w = 1 && Set.length r = 1 && not (Set.equal w r)
+  && (match Set.min_elt r with Some (Clock _) -> true | _ -> false)
+;;
+
 (* The domains a bit depends on, through combinational logic. *)
 let rec bit_domains t b =
   match Hashtbl.find t.memo b with
@@ -352,12 +368,12 @@ let rec bit_domains t b =
          | None ->
            (match c.kind with
             | "TRELLIS_DPR16X4" ->
-              let w =
-                match conn1 c "WCK" with
-                | Some (Net n) -> Set.singleton (module Domain) (Clock n)
-                | _ -> Set.empty (module Domain)
-              in
-              Set.union w (bits_domains t (conn c "RAD"))
+              let w = dpr_write_domain c in
+              let r = bits_domains t (conn c "RAD") in
+              (* read in another domain than it is written: a dual-clock
+                 memory, its data in the reading domain (the array is the
+                 crossing, as for DP16KD) *)
+              if dual_clock_dpr w r then r else Set.union w r
             | _ ->
               (match role c with
                | Comb -> bits_domains t (comb_inputs c)
@@ -795,6 +811,16 @@ let check ?(io_sync = []) ?(related_pins = []) nl =
         | Some (Net a), Some (Net b) when a <> b ->
           Some (Printf.sprintf "%s: %s / %s" c.name (bit_name nl a) (bit_name nl b))
         | _ -> None)
+      else if String.equal c.kind "TRELLIS_DPR16X4"
+              && dual_clock_dpr (dpr_write_domain c) (bits_domains t (conn c "RAD"))
+      then (
+        match conn1 c "WCK" with
+        | Some (Net w) ->
+          let r = bits_domains t (conn c "RAD") |> Set.to_list |> List.map ~f:(domain_name t) in
+          Some
+            (Printf.sprintf "%s: written on %s, read asynchronously in %s" c.name (bit_name nl w)
+               (String.concat ~sep:", " r))
+        | _ -> None)
       else None)
   in
   { syncs = List.rev !syncs
@@ -825,6 +851,7 @@ let print_report r =
   List.iter r.related ~f:(fun (k, n) -> Stdio.printf "  %s: %d inputs\n" k n);
   Stdio.printf "synchronous I/O (declared): %d\n" (List.length r.synchronous_io);
   List.iter r.synchronous_io ~f:(fun (k, n) -> Stdio.printf "  %s: %d inputs\n" k n);
-  Stdio.printf "dual-clock block RAMs: %d\n" (List.length r.dual_clock_rams);
+  Stdio.printf "dual-clock RAMs: %d\n" (List.length r.dual_clock_rams);
+  List.iter r.dual_clock_rams ~f:(fun d -> Stdio.printf "  %s\n" d);
   section "FAIL" r.failures
 ;;

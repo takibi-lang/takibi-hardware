@@ -61,11 +61,10 @@ fi
 for m in req_one_stage vblank_one_ff vblank_from_comparator raw_copy_ack; do
   structural "$m" "$m"
 done
-for m in binary_frame snap_misses_write; do
+for m in binary_frame snap_misses_write write_through_always no_write_through; do
   sim "$m" "$m" "" ""
 done
 sim no_ack_wait no_ack_wait "-DNO_ACK_WAIT" ""
-sim snap_always snap_always "-DSNAP_ALWAYS" ""
 sim live_shadow live_shadow "-DLIVE_SHADOW" ""
 sim raw_reset - "" "+raw_reset"
 $FB cdc-tally "$B" "$SEEDS"

@@ -18,14 +18,14 @@
 //     changed bit to its old or new value at random (one cycle late or not).
 //
 // Every failure prints "FAIL rule=<rule> sig=<signal> seed=<n> t=<ns>":
-//   torn-frame    a capture of CTRL/PALETTE whose source changed within
-//                 one pixel clock before the capturing edge (an unsafe
-//                 sample on hardware: some bits old, some new), or a copy
-//                 outside vertical blank
-//   stale-copy    the copied CTRL/PALETTE differ from the shadow registers
-//                 (with that cycle's write) at the snapshot, or at the end
-//                 of a blank from the snapshot that blank requested
-//   lost-copy     a frame without a copy
+//   torn-frame    a capture of CTRL whose source changed within one pixel
+//                 clock before the capturing edge (an unsafe sample on
+//                 hardware: some bits old, some new), or the palette RAM
+//                 the pixel side reads changing in active video or within
+//                 a pixel clock before it
+//   stale-copy    at the end of a blank, CTRL and the palette differ from
+//                 the shadow registers at the cycle the copy ended
+//   lost-copy     a frame without a copy (a CTRL take)
 //   gray-counter  a multi-bit synchroniser's source changed more than one
 //                 bit at once (outside its domain's reset: STATUS.FRAME
 //                 jumps to 0 when the pixel side is reset)
@@ -137,22 +137,33 @@ module tb;
     `META(vblank, 1, clock, clear, pixel_clear, tb.dut.framebuffer.in_vblank_d, tb.dut.framebuffer.vblank_s1, 0)
     `META(frame, 16, clock, clear, pixel_clear, tb.dut.framebuffer.frame_gray, tb.dut.framebuffer.frame_s1, 1)
 
-    // CTRL (2 bits, top) and the 16 palette entries as one bus each
-    wire [16*24+1:0] pix_bus = {tb.dut.framebuffer.ctrl_pix, tb.dut.framebuffer.palette_pix_15, tb.dut.framebuffer.palette_pix_14, tb.dut.framebuffer.palette_pix_13, tb.dut.framebuffer.palette_pix_12, tb.dut.framebuffer.palette_pix_11, tb.dut.framebuffer.palette_pix_10, tb.dut.framebuffer.palette_pix_9, tb.dut.framebuffer.palette_pix_8, tb.dut.framebuffer.palette_pix_7, tb.dut.framebuffer.palette_pix_6, tb.dut.framebuffer.palette_pix_5, tb.dut.framebuffer.palette_pix_4, tb.dut.framebuffer.palette_pix_3, tb.dut.framebuffer.palette_pix_2, tb.dut.framebuffer.palette_pix_1, tb.dut.framebuffer.palette_pix_0};
-    wire [16*24+1:0] sys_bus = {tb.dut.framebuffer.ctrl_sys, tb.dut.framebuffer.palette_sys_15, tb.dut.framebuffer.palette_sys_14, tb.dut.framebuffer.palette_sys_13, tb.dut.framebuffer.palette_sys_12, tb.dut.framebuffer.palette_sys_11, tb.dut.framebuffer.palette_sys_10, tb.dut.framebuffer.palette_sys_9, tb.dut.framebuffer.palette_sys_8, tb.dut.framebuffer.palette_sys_7, tb.dut.framebuffer.palette_sys_6, tb.dut.framebuffer.palette_sys_5, tb.dut.framebuffer.palette_sys_4, tb.dut.framebuffer.palette_sys_3, tb.dut.framebuffer.palette_sys_2, tb.dut.framebuffer.palette_sys_1, tb.dut.framebuffer.palette_sys_0};
-`ifdef LIVE_SHADOW // that control has no snapshot registers
-    wire [16*24+1:0] src_bus = sys_bus;
+    // CTRL (2 bits) and the 16 palette entries (24 bits each) as one bus;
+    // the pixel side's view: CTRL captured into ctrl_pix, the palette read
+    // from palette_ram (the shadow registers in control j)
+    wire [16*24-1:0] sys_pal = {tb.dut.framebuffer.palette_sys_15, tb.dut.framebuffer.palette_sys_14, tb.dut.framebuffer.palette_sys_13, tb.dut.framebuffer.palette_sys_12, tb.dut.framebuffer.palette_sys_11, tb.dut.framebuffer.palette_sys_10, tb.dut.framebuffer.palette_sys_9, tb.dut.framebuffer.palette_sys_8, tb.dut.framebuffer.palette_sys_7, tb.dut.framebuffer.palette_sys_6, tb.dut.framebuffer.palette_sys_5, tb.dut.framebuffer.palette_sys_4, tb.dut.framebuffer.palette_sys_3, tb.dut.framebuffer.palette_sys_2, tb.dut.framebuffer.palette_sys_1, tb.dut.framebuffer.palette_sys_0};
+    wire [16*24+1:0] sys_bus = {tb.dut.framebuffer.ctrl_sys, sys_pal};
+`ifdef LIVE_SHADOW // that control has no palette RAM
+    wire [16*24-1:0] pal_bus = sys_pal;
+    wire [1:0] ctrl_src = tb.dut.framebuffer.ctrl_sys;
 `else
-    wire [16*24+1:0] snap_bus = {tb.dut.framebuffer.ctrl_snap, tb.dut.framebuffer.palette_snap_15, tb.dut.framebuffer.palette_snap_14, tb.dut.framebuffer.palette_snap_13, tb.dut.framebuffer.palette_snap_12, tb.dut.framebuffer.palette_snap_11, tb.dut.framebuffer.palette_snap_10, tb.dut.framebuffer.palette_snap_9, tb.dut.framebuffer.palette_snap_8, tb.dut.framebuffer.palette_snap_7, tb.dut.framebuffer.palette_snap_6, tb.dut.framebuffer.palette_snap_5, tb.dut.framebuffer.palette_snap_4, tb.dut.framebuffer.palette_snap_3, tb.dut.framebuffer.palette_snap_2, tb.dut.framebuffer.palette_snap_1, tb.dut.framebuffer.palette_snap_0};
-    wire [16*24+1:0] src_bus = snap_bus;
+    wire [16*24-1:0] pal_bus = {tb.dut.framebuffer.palette_ram[15], tb.dut.framebuffer.palette_ram[14], tb.dut.framebuffer.palette_ram[13], tb.dut.framebuffer.palette_ram[12], tb.dut.framebuffer.palette_ram[11], tb.dut.framebuffer.palette_ram[10], tb.dut.framebuffer.palette_ram[9], tb.dut.framebuffer.palette_ram[8], tb.dut.framebuffer.palette_ram[7], tb.dut.framebuffer.palette_ram[6], tb.dut.framebuffer.palette_ram[5], tb.dut.framebuffer.palette_ram[4], tb.dut.framebuffer.palette_ram[3], tb.dut.framebuffer.palette_ram[2], tb.dut.framebuffer.palette_ram[1], tb.dut.framebuffer.palette_ram[0]};
+    wire [1:0] ctrl_src = tb.dut.framebuffer.ctrl_snap;
 `endif
-    realtime src_t = -1000.0;
-    always @(src_bus) src_t = $realtime;
+    wire [16*24+1:0] pix_bus = {tb.dut.framebuffer.ctrl_pix, pal_bus};
+    integer copies = 0, after_reset = 0;
+    realtime ctrl_t = -1000.0, pal_t = -1000.0;
+    always @(ctrl_src) ctrl_t = $realtime;
+    // the palette the pixel side reads must not change in active video
+    always @(pal_bus) begin
+        pal_t = $realtime;
+        if (tb.dut.framebuffer.in_vblank_d === 1'b0 && !pixel_clear && after_reset > 0)
+            fail("torn-frame", "palette_in_active_video");
+    end
 
-    // the shadow registers as the bus wrote them, and the snapshot they
-    // give in a cycle with [snap]
+    // the shadow registers as the bus wrote them, and what the copy must
+    // give: the shadow at the cycle the copy ends (with that cycle's write)
     reg [16*24+1:0] shadow, expected;
-    reg have_expected = 0, snap_now, take_now, in_blank, wr_now;
+    reg have_expected = 0, done_now, take_now, in_blank, wr_now;
     reg [23:0] wr_addr;
     reg [31:0] wr_data;
     initial begin
@@ -160,38 +171,33 @@ module tb;
         #1 shadow = sys_bus;
     end
     always @(posedge clock) if (!clear) begin
-`ifdef SNAP_ALWAYS // that control's snap is a constant
-        snap_now = 1;
-`else
-        snap_now = tb.dut.framebuffer.snap;
-`endif
+        done_now = tb.dut.framebuffer.copy_done;
         wr_now = reg_write; wr_addr = addr; wr_data = wdata;
         if (wr_now && wr_addr[7:0] == 8'h04) shadow[16*24+1:16*24] = wr_data[1:0];
         for (k = 0; k < 16; k = k + 1)
             if (wr_now && wr_addr[7:0] == 8'h40 + 4 * k) shadow[24*k +: 24] = wr_data[23:0];
-        if (snap_now) begin expected = shadow; have_expected = 1; end
+        if (done_now) begin expected = shadow; have_expected = 1; end
     end
 
-    // captures on the pixel side
-    integer copies = 0, after_reset = 0;
-    reg [16*24+1:0] pix_before;
+    // the pixel side, at each of its edges
     always @(posedge pixel_clock) if (!pixel_clear) begin
         take_now = tb.dut.framebuffer.take;
         in_blank = tb.dut.framebuffer.in_vblank_d;
-        pix_before = pix_bus;
         #0.02;
-        if (take_now && $realtime - 0.02 - src_t < PIX_PERIOD) fail("torn-frame", "palette_pix");
-        if (pix_bus !== pix_before) begin
+        if (take_now) begin
             copies = copies + 1;
-            if (!in_blank) fail("torn-frame", "copy_outside_blank");
-            if (have_expected && after_reset > 1 && pix_bus !== expected) fail("stale-copy", "palette_pix");
+            if ($realtime - 0.02 - ctrl_t < PIX_PERIOD) fail("torn-frame", "ctrl_pix");
         end
+        // the end of the blank: the palette settled a pixel clock before
+        if (in_blank && tb.dut.framebuffer.in_vblank_d === 1'b0 && after_reset > 0
+            && $realtime - 0.02 - pal_t < PIX_PERIOD)
+            fail("torn-frame", "palette_at_active_start");
         if (in_blank && tb.dut.framebuffer.in_vblank_d === 1'b0 && have_expected && after_reset > 1
             && pix_bus !== expected)
             fail("stale-copy", "end_of_blank");
         if (tb.dut.framebuffer.vblank_start === 1'b1 && !in_blank) begin
             // a new blank: the previous frame must have had its copy
-            if (after_reset > 2 && copies == 0) fail("lost-copy", "palette_pix");
+            if (after_reset > 2 && copies == 0) fail("lost-copy", "take");
             copies = 0;
             after_reset = after_reset + 1;
             frames = frames + 1;

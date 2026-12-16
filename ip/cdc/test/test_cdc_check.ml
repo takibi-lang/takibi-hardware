@@ -142,3 +142,31 @@ let%expect_test "planted crossings are refused" =
       FAIL declared synchronous I/O captured in several domains: clock clk_a, clock clk_b
     |}]
 ;;
+
+(* Distributed RAM written on clock a and read asynchronously by a clock-b
+   address (the framebuffer's palette): a dual-clock memory, its data in
+   domain b. An address mixing both domains is a crossing. *)
+let lutram ~addr =
+  let addr_a = source "wad" 4 in
+  (multiport_memory
+     16
+     ~write_ports:
+       [| { write_clock = clk_a; write_address = addr_a; write_enable = vdd; write_data = source "wd" 4 }
+       |]
+     ~read_addresses:[| addr |]).(0)
+;;
+
+let%expect_test "distributed RAM read in another domain" =
+  (* a clock-b counter: din is captured in domain a only *)
+  let addr_b = reg_fb rb ~width:4 ~f:(fun x -> x +:. 1) -- "rad_b" in
+  check "good_lutram" [ reg rb (lutram ~addr:addr_b) -- "q_b" ];
+  check "bad_lutram_mixed_address" [ reg rb (lutram ~addr:(addr_b ^: source "rad_a" 4)) -- "q_b" ];
+  [%expect {|
+    good_lutram: 0 synchroniser(s), 0 handshake capture(s), 0 failure(s)
+    bad_lutram_mixed_address: 0 synchroniser(s), 0 handshake capture(s), 4 failure(s)
+      FAIL (logic before the synchroniser's first flop (not a flop output or an input pin))
+      FAIL (logic before the synchroniser's first flop (not a flop output or an input pin))
+      FAIL (logic before the synchroniser's first flop (not a flop output or an input pin))
+      FAIL (logic before the synchroniser's first flop (not a flop output or an input pin))
+    |}]
+;;

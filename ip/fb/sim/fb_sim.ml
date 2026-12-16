@@ -143,10 +143,11 @@ let controls =
   ; "d", "vblank_from_comparator", Struct "vblank"
   ; "e", "no_ack_wait", Sim "stale-copy"
   ; "f", "snap_misses_write", Sim "stale-copy"
-  ; "g", "snap_always", Sim "torn-frame"
+  ; "g", "write_through_always", Sim "torn-frame"
   ; "h", "raw_reset", Sim "reset-window"
   ; "i", "raw_copy_ack", Struct "copy_ack"
   ; "j", "live_shadow", Sim "torn-frame"
+  ; "k", "no_write_through", Sim "stale-copy"
   ]
 ;;
 

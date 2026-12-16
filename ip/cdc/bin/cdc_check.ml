@@ -49,7 +49,7 @@ let () =
     else
       Printf.printf
         "PASS cdc-check: %s: %d sequential inputs, %d synchroniser(s), %d handshake \
-         capture(s), %d dual-clock block RAM(s)\n"
+         capture(s), %d dual-clock RAM(s)\n"
         json r.checked_pins (List.length r.syncs) (List.length r.handshakes)
         (List.length r.dual_clock_rams)
   | _ ->

@@ -10,7 +10,7 @@
 #                   level in Icarus Verilog (catches board-top problems);
 #                   board-sim-i9 does the same for the i9 (slow, in ci)
 #   make cdc-sim    the framebuffer's clock crossings in an asynchronous
-#                   Icarus bench over 256 seeds, after ten planted faults
+#                   Icarus bench over 256 seeds, after eleven planted faults
 #                   fail (in ci)
 #   make names      naming discipline on the generated Verilog
 #   make langcheck  ASCII-only policy on all tracked files
@@ -113,7 +113,7 @@ cdc-check:
 # cdc-sim (issue #46 slice 3): the framebuffer's crossings in an asynchronous
 # Icarus bench (ip/fb/sim/tb_cdc.v: random clock phase and jitter, reset
 # release per domain, random synchroniser resolution, random register
-# traffic) over CDC_SIM_SEEDS seeds, after ten planted faults are shown to
+# traffic) over CDC_SIM_SEEDS seeds, after eleven planted faults are shown to
 # fail for the rule each names (ip/fb/sim/cdc_sim.sh, fb_sim.exe cdc-tally)
 CDC_SIM_SEEDS ?= 256
 CDC_SIM_JOBS ?= $(shell nproc)

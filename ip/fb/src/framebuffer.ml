@@ -92,11 +92,12 @@ module Mutation = struct
     | Binary_frame (* the frame counter crosses in binary *)
     | Vblank_one_ff (* IN_VBLANK through one flop *)
     | Vblank_from_comparator (* the synchroniser fed from the comparator (B-0061) *)
-    | No_ack_wait (* the pixel side copies without waiting for copy_ack *)
-    | Snap_misses_write (* the snapshot leaves out its own cycle's write *)
-    | Snap_always (* the snapshot follows the shadow registers every cycle *)
+    | No_ack_wait (* the pixel side takes CTRL without waiting for copy_ack *)
+    | Snap_misses_write (* the copy leaves out a write to the entry it copies *)
+    | Write_through_always (* palette writes reach the palette RAM outside a copy *)
+    | No_write_through (* writes to entries already copied are not written through *)
     | Raw_copy_ack (* copy_ack used on the pixel side without synchroniser *)
-    | Live_shadow (* the pixel side copies the live shadow registers (B-0063) *)
+    | Live_shadow (* the pixel side reads the live shadow registers (B-0063) *)
   [@@deriving enumerate, sexp_of]
 
   let name t = String.lowercase (Sexp.to_string (sexp_of_t t))
@@ -158,7 +159,8 @@ let create
   let word_bits = Int.ceil_log2 words in
   let words_per_line = C.stride g / 4 in
   let cpu_word = i.addr.:[word_bits + 1, 2] in
-  let cpu_in_range = cpu_word <:. words in
+  (* every word in range when [words] is a power of two (the test mode) *)
+  let cpu_in_range = if words = 1 lsl word_bits then vdd else cpu_word <:. words in
   (* Pixel side, cycle 0: the word address of (x, y). [x], [y] are set by
      the pixel callback below. *)
   let x = wire 10
@@ -251,32 +253,71 @@ let create
     (C.field "palette" "blue").lsb = 0
     && (C.field "palette" "green").lsb = 8
     && (C.field "palette" "red").lsb = 16);
-  (* The copy (B-0062, and no copy-cycle tear): at the first cycle of
-     vertical blank the pixel side toggles [copy_req]. [clock] sees it
-     through two flops, takes a snapshot of the shadow registers (their
-     next value, so a write in that cycle is included) and toggles
-     [copy_ack] to it. The pixel side sees [copy_ack] through two flops and
-     copies the snapshot. The snapshot changes only at the next request, a
-     frame later, so the copy never captures a register in flight. *)
+  (* The copy (B-0062, B-0063, #46): at the first cycle of vertical blank
+     the pixel side toggles [copy_req]. [clock] sees it through two flops
+     and copies the shadow palette, one entry a cycle, into [palette_ram]:
+     16 words of distributed RAM, written on [clock] and read
+     asynchronously by the pixel side's colour index. A palette write to an
+     entry already copied is written through instead (the copy waits that
+     cycle); a write to the entry being copied is copied with it. So when
+     the copy ends the RAM equals the shadow registers at that cycle, and
+     [copy_ack] toggles (CTRL is taken into [ctrl_snap] then). The RAM
+     changes only during the copy, which ends a few dozen cycles into the
+     blank, long before the next active line; cdc-sim checks that it never
+     changes in active video. The pixel side takes [ctrl_snap] once
+     [copy_ack] arrives through two flops. *)
   let copy_req_back = wire 1 in
   let%hw copy_req_s1 = reg sys copy_req_back in
   let%hw copy_req_s2 = if is Req_one_stage then copy_req_s1 else reg sys copy_req_s1 in
   let copy_ack = Always.Variable.reg ~width:1 sys in
   ignore (copy_ack.value -- "copy_ack" : Signal.t);
-  let%hw snap = if is Snap_always then of_int ~width:1 1 else copy_req_s2 <>: copy_ack.value in
-  Always.(compile [ when_ snap [ copy_ack <-- copy_req_s2 ] ]);
+  let copying = Always.Variable.reg ~width:1 sys in
+  ignore (copying.value -- "copying" : Signal.t);
+  let idx = Always.Variable.reg ~width:4 sys in
+  ignore (idx.value -- "copy_idx" : Signal.t);
+  let%hw copy_start = (copy_req_s2 <>: copy_ack.value) &: ~:(copying.value) in
+  let any_palette_write = reduce ~f:( |: ) palette_writes in
+  assert (palette.offset land 0x3f = 0 && C.palette_entries = 16);
+  let write_idx = off.:[5, 2] in
+  let%hw write_through =
+    any_palette_write
+    &:
+    if is Write_through_always
+    then vdd
+    else if is No_write_through
+    then gnd
+    else copying.value &: (write_idx <: idx.value)
+  in
+  let%hw copy_step = copying.value &: ~:write_through in
+  let copy_data =
+    let s = mux idx.value palette_sys in
+    if is Snap_misses_write
+    then s
+    else mux2 (any_palette_write &: (write_idx ==: idx.value)) i.wdata.:[23, 0] s
+  in
+  let%hw copy_done = copy_step &: (idx.value ==:. 15) in
+  let palette_ram =
+    multiport_memory
+      ~name:"palette_ram"
+      16
+      ~write_ports:
+        [| { write_clock = i.clock
+           ; write_address = mux2 write_through write_idx idx.value
+           ; write_enable = write_through |: copy_step
+           ; write_data = mux2 write_through i.wdata.:[23, 0] copy_data
+           }
+        |]
+  in
+  Always.(
+    compile
+      [ when_ copy_start [ copying <--. 1; idx <--. 0 ]
+      ; when_ copy_step [ idx <-- idx.value +:. 1 ]
+      ; when_ copy_done [ copying <--. 0; copy_ack <-- copy_req_s2 ]
+      ]);
   let ctrl_snap =
-    reg sys ~enable:snap
+    reg sys ~enable:copy_done
       (if is Snap_misses_write then ctrl_sys else mux2 ctrl_write i.wdata.:[1, 0] ctrl_sys)
     -- "ctrl_snap"
-  in
-  let palette_snap =
-    List.mapi (List.zip_exn palette_writes palette_sys) ~f:(fun k (we, s) ->
-      reg
-        (reg_to sys 24 C.default_palette.(k))
-        ~enable:snap
-        (if is Snap_misses_write then s else mux2 we i.wdata.:[23, 0] s)
-      -- Printf.sprintf "palette_snap_%d" k)
   in
   (* Pixel side *)
   let%hw in_vblank = y >=:. g.height in
@@ -290,13 +331,15 @@ let create
   let%hw copy_ack_s2 = if is Raw_copy_ack then copy_ack.value else preg copy_ack_s1 in
   let copied = Always.Variable.reg ~width:1 pix in
   ignore (copied.value -- "copied" : Signal.t);
-  let%hw take = if is No_ack_wait then preg vblank_start else copy_ack_s2 <>: copied.value in
-  let ctrl_pix = preg ~enable:take (if is Live_shadow then ctrl_sys else ctrl_snap) -- "ctrl_pix" in
-  let palette_pix =
-    List.mapi (if is Live_shadow then palette_sys else palette_snap) ~f:(fun k s ->
-      preg ~spec:(reg_to pix 24 C.default_palette.(k)) ~enable:take s
-      -- Printf.sprintf "palette_pix_%d" k)
+  (* A take needs [copy_ack] to answer this side's own request: after a
+     pixel-side reset ([copy_req], [copied] back to 0) a stale [copy_ack]
+     of 1 starts no take while the SoC side is still copying. *)
+  let%hw take =
+    if is No_ack_wait
+    then preg vblank_start
+    else (copy_ack_s2 ==: copy_req.value) &: (copy_ack_s2 <>: copied.value)
   in
+  let ctrl_pix = preg ~enable:take (if is Live_shadow then ctrl_sys else ctrl_snap) -- "ctrl_pix" in
   Always.(compile [ when_ (tick &: take) [ copied <-- copy_ack_s2 ] ]);
   let frame = Always.Variable.reg ~width:16 pix in
   ignore (frame.value -- "frame" : Signal.t);
@@ -310,7 +353,11 @@ let create
   in
   let byte = mux x4.:[2, 1] (split_lsb ~part_width:8 pix_word_q) in
   let index = mux2 x4.:(0) byte.:[7, 4] byte.:[3, 0] in
-  let colour = mux index palette_pix in
+  let colour =
+    if is Live_shadow
+    then mux index palette_sys
+    else (palette_ram ~read_addresses:[| index |]).(0) -- "palette_colour"
+  in
   let bars = Dvi.Colour_bars.create ~h_active:g.width ~x:x4 in
   let ctrl_enable = field_slice "ctrl" "enable" ctrl_pix in
   let ctrl_test = field_slice "ctrl" "test" ctrl_pix in
