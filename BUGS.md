@@ -149,6 +149,30 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0064: the framebuffer's test video mode dropped every pixel-memory write
+
+- Date: 2026-12-16
+- Project: ip/fb test builds (`Framebuffer.create ~test_mode:true`; takibi-hardware #46 slice 3)
+- Found at: S3 (cdc-sim's structural run of the d70747b prototype: Yosys
+  logged "removing const-x lane" for every pixel RAM and the palette
+  RAM's read address became a constant); Found-by: worker while
+  prototyping the distributed-RAM palette; Catchable at: S1
+- Class: logic
+- Symptom: in a test build the pixel memory was never written, so cdc-sim
+  and the structural controls ran without the pixel memory and its
+  read path (the colour index was constant). Real builds were not
+  affected: stage1's word count is not a power of two.
+- Cause: `cpu_in_range = cpu_word <:. words` with `cpu_word` [word_bits]
+  wide; in the test mode `words` = 2^word_bits = 128 truncates to 0 in
+  7 bits, so the comparison was always false. Approved code (1077884)
+  did not see it: no test read pixel memory back in the test mode.
+- Fix: every word is in range when `words` is a power of two (the
+  comparison is kept for stage1, whose generated Verilog is unchanged).
+- Regression: cdc-sim's structural baseline now lists the test-mode pixel
+  RAMs as dual-clock RAMs (70) and the palette RAM read by a pixel-domain
+  address; a vanished memory would drop that count (seen in the report,
+  not yet enforced by the tally).
+
 ### B-0063: a shadow write in the framebuffer copy cycle could tear one palette entry
 
 - Date: 2026-12-13
