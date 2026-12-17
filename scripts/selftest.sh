@@ -89,4 +89,41 @@ PASS=4 PNR_SEED=4 seeds || fail "pnr_seeds rejected PNR_SEED"
 [ "$(cat "$tmp/b/pnr_seed.txt")" = 4 ] || fail "pnr_seeds did not record PNR_SEED"
 PASS=default PNR_SEED=4 seeds && fail "pnr_seeds fell back from a failing PNR_SEED"
 
+# fmax_seed (#59): a run that exceeds FMAX_SEED_TIMEOUT is recorded as not
+# converged and exits 0; a routed run records "routed"; a nextpnr error fails.
+cat > "$tmp/slow_pnr" <<'S'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do case $1 in -l) log=$2; shift ;; esac; shift; done
+echo "Info: Max frequency for clock 'c': 40.00 MHz (FAIL at 50.00 MHz)" > "$log"
+[ -n "${ERR:-}" ] && exit 1
+[ -n "${FAST:-}" ] && exit 0
+exec sleep 30
+S
+chmod +x "$tmp/slow_pnr"
+mkdir -p "$tmp/f"
+fseed() { FMAX_SEED_TIMEOUT=1 ./fmax_seed.sh "$tmp/f" 7 --textcfg "$tmp/slow_pnr" 2> /dev/null; }
+fseed || fail "fmax_seed failed on a run that did not converge"
+[ "$(cat "$tmp/f/seed7/result")" = "timeout 1" ] || fail "fmax_seed did not record the timeout"
+[ -e "$tmp/f/seed7/nextpnr.log" ] && fail "fmax_seed left a timed-out run's nextpnr.log to be read as an fmax"
+[ -f "$tmp/f/seed7/nextpnr.timeout.log" ] || fail "fmax_seed dropped the timed-out run's log"
+FAST=1 fseed || fail "fmax_seed rejected a routed run"
+[ "$(cat "$tmp/f/seed7/result")" = routed ] || fail "fmax_seed did not record a routed run"
+[ -f "$tmp/f/seed7/nextpnr.log" ] || fail "fmax_seed lost a routed run's log"
+ERR=1 fseed && fail "fmax_seed accepted a nextpnr error"
+
+# soc_i9 resource budgets (#60): each configuration's measured LUT count
+# fits its MAX_LC and its DP16KD count is its EXPECT_BRAM (#58). The
+# control: the HARTS=2 FB=1 measurement against the HARTS=2 budget fails.
+budget() { # budget LUT BRAM MAKEARGS...: the measurement fits the budget
+  local lut=$1 bram=$2 l; shift 2
+  l=$(make -s --no-print-directory -C ../designs/soc_i9 "$@" limits)
+  printf 'Info: \t        TRELLIS_COMB: %s/43848\nInfo: \t              DP16KD: %s/108\n' "$lut" "$bram" > "$tmp/soc.log"
+  ./check_resources.sh "$tmp/soc.log" "$(echo "$l" | sed -E 's/.*EXPECT_BRAM=([0-9]+).*/\1/')" \
+    "$(echo "$l" | sed -E 's/.*MAX_LC=([0-9]+).*/\1/')" > /dev/null 2>&1
+}
+budget 15254 18 HARTS=2 || fail "soc_i9 HARTS=2 budget rejects its measurement"
+budget 16881 94 HARTS=2 FB=1 || fail "soc_i9 HARTS=2 FB=1 budget rejects its measurement (#60)"
+budget 10618 94 FB=1 || fail "soc_i9 FB=1 budget rejects its measurement"
+budget 16881 94 HARTS=2 && fail "soc_i9 HARTS=2 budget accepted the HARTS=2 FB=1 measurement"
+
 echo "OK: check self-tests"

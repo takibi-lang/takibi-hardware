@@ -71,12 +71,12 @@ $(BUILD)/top.bit: $(BUILD)/top.config
 
 # fmax-seed SEED=n: place and route the synthesised design again with
 # nextpnr seed n into $(BUILD)/seed<n>/ (takibi#1692: one seed's fmax is
-# not a measurement; `make fmax-seeds` at the top runs several).
+# not a measurement; `make fmax-seeds` at the top runs several). A run
+# longer than FMAX_SEED_TIMEOUT seconds is recorded as not converged (#59).
 fmax-seed:
 	@test -f $(BUILD)/top.json || { echo "fmax-seed: no $(BUILD)/top.json; run make all first" >&2; exit 1; }
 	@test -n "$(SEED)" || { echo "fmax-seed: set SEED" >&2; exit 1; }
-	@mkdir -p $(BUILD)/seed$(SEED)
-	$(PNR) --timing-allow-fail --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --json $(BUILD)/top.json --textcfg $(BUILD)/seed$(SEED)/top.config
+	$(ROOT)/scripts/fmax_seed.sh $(BUILD) $(SEED) --textcfg $(PNR)
 
 resources: $(BUILD)/placeholder.config
 	@$(ROOT)/scripts/check_resources.sh $(BUILD)/nextpnr.log $(EXPECT_BRAM) $(MAX_LC)

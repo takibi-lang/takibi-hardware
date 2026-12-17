@@ -149,6 +149,49 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0068: an fmax seed that never converges hung make fmax-seeds
+
+- Date: 2026-12-17
+- Project: Makefile fmax-seeds, every design's fmax-seed (takibi-hardware #59)
+- Found at: S3 (the #58 HARTS=2 measurement: seed 5's route ran about 3 h
+  of CPU and was killed by hand); Found-by: review; Catchable at: S0
+  (script self-test)
+- Class: checking tool
+- Symptom: one non-converging nextpnr route blocked the whole fmax-seeds
+  run with no bound and no result; the only way out was a manual kill,
+  which also failed the run.
+- Cause: fmax-seed ran nextpnr with no time bound, and nothing treated
+  "did not converge" as an outcome rather than an error.
+- Fix: scripts/fmax_seed.sh bounds each run by FMAX_SEED_TIMEOUT
+  (default 3600 s), records seed<n>/result as "routed" or
+  "timeout <s>", keeps a timed-out log as nextpnr.timeout.log (so its
+  placement estimates are never read as an fmax) and exits 0;
+  fmax-seeds lists the seeds that did not converge.
+- Regression: scripts/selftest.sh runs fmax_seed.sh on a fake nextpnr
+  that sleeps (timeout recorded, no nextpnr.log, exit 0), finishes
+  (routed) and errors (refused); with the timeout case disabled the
+  self-test fails.
+
+### B-0067: soc_i9 had no resource budget for HARTS=2 FB=1
+
+- Date: 2026-12-17
+- Project: designs/soc_i9 Makefile (takibi-hardware #60)
+- Found at: S3 (the #58 measurement: 16881 TRELLIS_COMB against MAX_LC
+  16000); Found-by: review; Catchable at: S0 (Makefile self-test)
+- Class: checking tool
+- Symptom: `HARTS=2 FB=1 make -C designs/soc_i9` would fail
+  check_resources although the design fits (38% of the LUTs).
+- Cause: MAX_LC chose 16000 for any HARTS=2 build, a budget set before
+  the framebuffer existed; the FB=1 case was added for one core only.
+- Fix: MAX_LC 19000 for HARTS=2 FB=1 (16881 measured, the same ~12%
+  headroom as the other cases); EXPECT_BRAM stays 94 (measured, the
+  second hart shares the cache). `make -C designs/soc_i9 limits` prints
+  a configuration's budget.
+- Regression: scripts/selftest.sh checks each soc_i9 configuration's
+  #58 measurement against its `limits` with check_resources, and that
+  the HARTS=2 FB=1 measurement is refused under the HARTS=2 budget;
+  with the old MAX_LC the self-test fails.
+
 ### B-0066: cdc-timing's first draft did not know a clock straight from a pin
 
 - Date: 2026-12-17

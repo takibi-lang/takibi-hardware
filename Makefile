@@ -93,6 +93,11 @@ synth:
 SEEDS ?= 1 2 3 4 5
 export SEEDS
 FMAX_JOBS ?= 5
+# Each seed's place and route is bounded by FMAX_SEED_TIMEOUT seconds
+# (scripts/fmax_seed.sh, #59); a seed that hits it is listed as "did not
+# converge" and has no seed<n>/nextpnr.log, so it adds no fmax.
+FMAX_SEED_TIMEOUT ?= 3600
+export FMAX_SEED_TIMEOUT
 fmax-seeds:
 	@for d in $(BOARD_PROJECTS) designs/soc_i9 designs/soc_i9+fb designs/dvi_i9+1080p30; do \
 	  for s in $(SEEDS); do echo "$$d $$s"; done; done | \
@@ -104,6 +109,8 @@ fmax-seeds:
 	    $(MAKE) --no-print-directory "$$@" fmax-seed >$$log 2>&1 || \
 	    { echo "fmax-seed failed: $$* (log $$log):" >&2; tail -n 20 $$log >&2; exit 255; }'
 	@echo "fmax-seeds: $(words $(SEEDS)) seed(s) per design"
+	@find designs -path '*/seed[0-9]*/result' | sort | while read -r r; do \
+	  case $$(cat $$r) in timeout*) echo "fmax-seeds: did not converge: $${r%/result} ($$(cat $$r)s)";; esac; done
 
 # cdc-check (issue #46): the structural clock-domain-crossing check on every
 # ECP5 design's synthesised netlist (ip/cdc), after its planted controls

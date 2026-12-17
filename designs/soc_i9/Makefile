@@ -31,10 +31,13 @@ PNR      = nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ
 # Raise deliberately and note why in HISTORY.md.
 # 14358 with two cores (HARTS=2, #9).
 # FB=1 (takibi #1628): 10511 measured on 2026-12-12 with one core.
-MAX_LC   := $(if $(filter 2,$(HARTS)),16000,$(if $(filter 1,$(FB)),12000,9000))
+# HARTS=2 FB=1 (#60): 16881 measured on 2026-12-17 (#58).
+MAX_LC   := $(if $(filter 2,$(HARTS)),$(if $(filter 1,$(FB)),19000,16000),$(if $(filter 1,$(FB)),12000,9000))
 # The boot ROM (Yosys infers a DP16KD for it), the cache: 16 for data and
 # 1 for the tags.
 # FB=1 adds 76 for the pixel memory (4 byte lanes x 19).
+# The second hart shares the cache, so HARTS=2 adds none (94 measured with
+# HARTS=2 FB=1 on 2026-12-17, #58).
 EXPECT_BRAM := $(if $(filter 1,$(FB)),94,18)
 FLASH_DTB := 0x200000
 FLASH_KERNEL := 0x210000
@@ -61,18 +64,22 @@ $(BUILD)/top.config: $(BUILD)/top.json $(LPF) colorlight_i9_fb.lpf
 
 # fmax-seed SEED=n: place and route the synthesised design again with
 # nextpnr seed n into $(BUILD)/seed<n>/ (takibi#1692: one seed's fmax is
-# not a measurement; `make fmax-seeds` at the top runs several).
+# not a measurement; `make fmax-seeds` at the top runs several). A run
+# longer than FMAX_SEED_TIMEOUT seconds is recorded as not converged (#59).
 fmax-seed:
 	@test -f $(BUILD)/top.json || { echo "fmax-seed: no $(BUILD)/top.json; run make all first" >&2; exit 1; }
 	@test -n "$(SEED)" || { echo "fmax-seed: set SEED" >&2; exit 1; }
-	@mkdir -p $(BUILD)/seed$(SEED)
-	$(PNR) --timing-allow-fail --seed $(SEED) -l $(BUILD)/seed$(SEED)/nextpnr.log --json $(BUILD)/top.json --textcfg $(BUILD)/seed$(SEED)/top.config
+	$(ROOT)/scripts/fmax_seed.sh $(BUILD) $(SEED) --textcfg $(PNR)
 
 $(BUILD)/top.bit: $(BUILD)/top.config
 	ecppack --compress $< $@
 
 resources: $(BUILD)/top.config
 	@$(ROOT)/scripts/check_resources.sh $(BUILD)/nextpnr.log $(EXPECT_BRAM) $(MAX_LC)
+
+# limits: the resource budget this configuration is checked against.
+limits:
+	@echo "EXPECT_BRAM=$(EXPECT_BRAM) MAX_LC=$(MAX_LC)"
 
 names: $(BUILD)/soc_board.v
 	$(ROOT)/scripts/check_names.sh $<
@@ -113,7 +120,7 @@ flash: $(FLASH_IMAGE)
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all fmax-seed resources names prog hdmi-check flash clean
+.PHONY: all fmax-seed limits resources names prog hdmi-check flash clean
 
 # The SDRAM data bus and the SPI flash MISO are sampled in the system
 # clock domain they are timed against (#46).

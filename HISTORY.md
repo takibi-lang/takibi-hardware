@@ -3,6 +3,16 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-17: soc_i9 HARTS=2 FB=1 budget, fmax seed timeout (#60, #59)
+
+- MAX_LC for soc_i9 HARTS=2 FB=1 is 19000: #58 measured 16881
+  TRELLIS_COMB and 94 DP16KD (unchanged EXPECT_BRAM) on 2026-12-17; the
+  old HARTS=2 budget of 16000 would have failed the build (B-0067).
+- Each fmax-seed run is bounded by FMAX_SEED_TIMEOUT (default 3600 s); a
+  seed that hits it is recorded as "did not converge" in
+  seed<n>/result and contributes no fmax (B-0068; #58's HARTS=2 seed 5
+  routed for about 3 h).
+
 ## 2026-12-17: cdc-timing, the crossings on the routed design (#46 slice 2)
 
 - What nextpnr-ecp5 0.11 can constrain: clock periods only. It does not
