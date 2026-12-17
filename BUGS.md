@@ -149,6 +149,26 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0069: a build's seed search ran nextpnr with no time bound
+
+- Date: 2026-12-17
+- Project: scripts/pnr_seeds.sh, every board build (takibi-hardware #63)
+- Found at: S0 (the #59/#60 audit: B-0068 bounded fmax_seed.sh only);
+  Found-by: review; Catchable at: S0 (script self-test)
+- Class: checking tool
+- Symptom: a placement that never converges would hang the build that
+  ships a bitstream exactly as B-0068 hung fmax-seeds, with no result.
+- Cause: B-0068 put the bound into fmax_seed.sh alone; pnr_seeds.sh, the
+  other caller of nextpnr, kept its own unbounded invocation.
+- Fix: the bound is one sourced helper, scripts/pnr_bounded.sh, used by
+  both scripts. pnr_seeds.sh bounds each run by PNR_TIMEOUT (default
+  3600 s, exported by the top Makefile); a run that hits it counts as a
+  timing miss, the next seed is tried, its partial log is kept as
+  nextpnr.timeout.log, and under PNR_SEED it fails.
+- Regression: scripts/selftest.sh runs pnr_seeds.sh with a fake nextpnr
+  that sleeps on chosen seeds; with the old unbounded script the
+  self-test fails ("pnr_seeds kept a run that did not converge").
+
 ### B-0068: an fmax seed that never converges hung make fmax-seeds
 
 - Date: 2026-12-17

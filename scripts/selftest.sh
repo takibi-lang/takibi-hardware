@@ -69,6 +69,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ -n "${ERR:-}" ]; then echo "ERROR: bad json" > "$log"; exit 1; fi
+case " ${SLOW:-} " in
+  *" $seed "*) echo "Info: Max frequency for clock 'c': 52.00 MHz (PASS at 50.00 MHz)" > "$log"; exec sleep 30 ;;
+esac
 case " $PASS " in
   *" $seed "*) echo "Info: Max frequency for clock 'c': 51.00 MHz (PASS at 50.00 MHz)" > "$log"; echo "$seed" > "$out"; exit 0 ;;
 esac
@@ -88,6 +91,14 @@ ERR=1 PASS=default seeds && fail "pnr_seeds accepted a nextpnr error"
 PASS=4 PNR_SEED=4 seeds || fail "pnr_seeds rejected PNR_SEED"
 [ "$(cat "$tmp/b/pnr_seed.txt")" = 4 ] || fail "pnr_seeds did not record PNR_SEED"
 PASS=default PNR_SEED=4 seeds && fail "pnr_seeds fell back from a failing PNR_SEED"
+# #63: a run past PNR_TIMEOUT did not converge; the next seed is tried, its
+# log is not left as nextpnr.log, and under PNR_SEED it fails.
+PNR_TIMEOUT=1 SLOW=default PASS="default 2" seeds || fail "pnr_seeds did not move on from a run that did not converge"
+[ "$(cat "$tmp/b/pnr_seed.txt")" = 2 ] || fail "pnr_seeds kept a run that did not converge"
+PNR_TIMEOUT=1 SLOW="default 1 2 3 4 5" PASS=default seeds && fail "pnr_seeds accepted a build where no seed converged"
+[ -e "$tmp/b/nextpnr.log" ] && fail "pnr_seeds left a timed-out run's nextpnr.log"
+[ -f "$tmp/b/nextpnr.timeout.log" ] || fail "pnr_seeds dropped the timed-out run's log"
+PNR_TIMEOUT=1 SLOW=4 PASS=4 PNR_SEED=4 seeds && fail "pnr_seeds accepted a PNR_SEED run that did not converge"
 
 # fmax_seed (#59): a run that exceeds FMAX_SEED_TIMEOUT is recorded as not
 # converged and exits 0; a routed run records "routed"; a nextpnr error fails.

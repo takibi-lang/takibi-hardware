@@ -98,6 +98,10 @@ FMAX_JOBS ?= 5
 # converge" and has no seed<n>/nextpnr.log, so it adds no fmax.
 FMAX_SEED_TIMEOUT ?= 3600
 export FMAX_SEED_TIMEOUT
+# The same bound for each run of a build's scripts/pnr_seeds.sh (#63): a
+# run that hits it counts as a timing miss and the next seed is tried.
+PNR_TIMEOUT ?= 3600
+export PNR_TIMEOUT
 fmax-seeds:
 	@for d in $(BOARD_PROJECTS) designs/soc_i9 designs/soc_i9+fb designs/dvi_i9+1080p30; do \
 	  for s in $(SEEDS); do echo "$$d $$s"; done; done | \

@@ -11,21 +11,21 @@
 # estimates would read as an fmax), and the script exits 0. A finished
 # run writes "routed"; any other nextpnr error exits 1.
 set -u
+. "$(dirname "$0")/pnr_bounded.sh"
 build=$1 seed=$2 outflag=$3
 shift 3
 limit=${FMAX_SEED_TIMEOUT:-3600}
 dir=$build/seed$seed
 mkdir -p "$dir"
-rm -f "$dir/result" "$dir/nextpnr.log" "$dir/nextpnr.timeout.log"
+rm -f "$dir/result" "$dir/nextpnr.log"
 ext=config
 [ "$outflag" = --asc ] && ext=asc
-timeout -k 60 "$limit" "$@" --timing-allow-fail --seed "$seed" \
+pnr_bounded "$limit" "$dir/nextpnr.log" "$@" --timing-allow-fail --seed "$seed" \
   -l "$dir/nextpnr.log" --json "$build/top.json" "$outflag" "$dir/top.$ext"
 status=$?
 case $status in
   0) echo routed >"$dir/result"; exit 0 ;;
-  124|137)
-    [ -f "$dir/nextpnr.log" ] && mv "$dir/nextpnr.log" "$dir/nextpnr.timeout.log"
+  124)
     echo "timeout $limit" >"$dir/result"
     echo "fmax-seed: $build seed $seed did not converge within ${limit}s (result: $dir/result)" >&2
     exit 0 ;;

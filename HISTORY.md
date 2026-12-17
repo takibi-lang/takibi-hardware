@@ -12,6 +12,10 @@ done, what was learned, and the numbers measured that day.
   seed that hits it is recorded as "did not converge" in
   seed<n>/result and contributes no fmax (B-0068; #58's HARTS=2 seed 5
   routed for about 3 h).
+- scripts/pnr_seeds.sh bounds each build run by PNR_TIMEOUT (default
+  3600 s) through the same helper, scripts/pnr_bounded.sh; a run that
+  hits it is treated as a timing miss and the next seed is tried
+  (B-0069, #63).
 
 ## 2026-12-17: cdc-timing, the crossings on the routed design (#46 slice 2)
 

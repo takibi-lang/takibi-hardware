@@ -11,7 +11,13 @@
 # kept. Any other nextpnr error fails at once; no passing seed fails.
 # The choice is recorded in BUILD/pnr_seed.txt ("default" or the seed);
 # PNR_SEED=<n> places with that seed only, to reproduce a build.
+#
+# Each run is bounded by PNR_TIMEOUT seconds (default 3600, as
+# FMAX_SEED_TIMEOUT; issue #63). A run that hits the bound did not
+# converge: its partial log is kept as BUILD/nextpnr.timeout.log and the
+# next seed is tried, as for a timing miss; under PNR_SEED it fails.
 set -u
+. "$(dirname "$0")/pnr_bounded.sh"
 build=$1 outflag=$2 out=$3
 shift 3
 log=$build/nextpnr.log
@@ -21,9 +27,13 @@ rm -f "$record"
 run() { # run [seed]: 0 meets timing, 1 misses it, 2 another error
   local seed_args=()
   [ $# -gt 0 ] && seed_args=(--seed "$1")
-  if "${pnr[@]}" "${seed_args[@]}" -l "$log" --report "$build/report.json" --json "$build/top.json" "$outflag" "$out"; then
-    return 0
-  fi
+  pnr_bounded "${PNR_TIMEOUT:-3600}" "$log" \
+    "${pnr[@]}" "${seed_args[@]}" -l "$log" --report "$build/report.json" --json "$build/top.json" "$outflag" "$out"
+  case $? in
+    0) return 0 ;;
+    124) echo "pnr_seeds: seed ${1:-default} did not converge within ${PNR_TIMEOUT:-3600}s" >&2
+         return 1 ;;
+  esac
   if grep -q "FAIL at" "$log"; then return 1; fi
   return 2
 }
