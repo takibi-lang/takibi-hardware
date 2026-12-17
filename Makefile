@@ -78,6 +78,7 @@ synth:
 	@for p in $(BOARD_PROJECTS); do echo "== $$p"; $(MAKE) --no-print-directory -C $$p all || exit 1; done
 	@echo "== designs/soc_i9"; $(MAKE) --no-print-directory -C designs/soc_i9 all
 	@echo "== designs/soc_i9 FB=1"; $(MAKE) --no-print-directory -C designs/soc_i9 FB=1 BUILD=build-fb all
+	@echo "== designs/dvi_i9 MODE=1080p30"; $(MAKE) --no-print-directory -C designs/dvi_i9 MODE=1080p30 all
 
 # fmax-seeds (after synth; takibi#1692): every synthesised design placed and
 # routed again with each of SEEDS, FMAX_JOBS at a time, into
@@ -91,10 +92,11 @@ SEEDS ?= 1 2 3 4 5
 export SEEDS
 FMAX_JOBS ?= 5
 fmax-seeds:
-	@for d in $(BOARD_PROJECTS) designs/soc_i9 designs/soc_i9+fb; do \
+	@for d in $(BOARD_PROJECTS) designs/soc_i9 designs/soc_i9+fb designs/dvi_i9+1080p30; do \
 	  for s in $(SEEDS); do echo "$$d $$s"; done; done | \
 	  xargs -P $(FMAX_JOBS) -L 1 sh -c 's=$$1; case $$0 in \
 	    *+fb) d=$${0%+fb}; set -- -C $$d FB=1 BUILD=build-fb SEED=$$s; b=build-fb ;; \
+	    *+1080p30) d=$${0%+1080p30}; set -- -C $$d MODE=1080p30 SEED=$$s; b=build-1080p30 ;; \
 	    *) d=$$0; set -- -C $$d SEED=$$s; b=build ;; esac; \
 	    log=$$d/$$b/seed$$s.make.log; \
 	    $(MAKE) --no-print-directory "$$@" fmax-seed >$$log 2>&1 || \
@@ -109,6 +111,7 @@ cdc-check:
 	dune build @ip/cdc/runtest
 	@for p in $(CDC_DESIGNS); do echo "== $$p"; $(MAKE) --no-print-directory -C $$p cdc-check || exit 1; done
 	@echo "== designs/soc_i9 FB=1"; $(MAKE) --no-print-directory -C designs/soc_i9 FB=1 BUILD=build-fb cdc-check
+	@echo "== designs/dvi_i9 MODE=1080p30"; $(MAKE) --no-print-directory -C designs/dvi_i9 MODE=1080p30 cdc-check
 
 # cdc-sim (issue #46 slice 3): the framebuffer's crossings in an asynchronous
 # Icarus bench (ip/fb/sim/tb_cdc.v: random clock phase and jitter, reset
@@ -120,6 +123,16 @@ CDC_SIM_JOBS ?= $(shell nproc)
 cdc-sim:
 	dune build ./ip/fb/sim/fb_sim.exe ./ip/cdc/bin/cdc_check.exe
 	sh ip/fb/sim/cdc_sim.sh build/cdc_sim $(CDC_SIM_SEEDS) $(CDC_SIM_JOBS)
+
+# dvi-x2-sim (#48): Dvi_tx_x2's pixel-to-serial clock crossing in an
+# asynchronous Icarus bench (ip/dvi/sim/tb_dvi_x2.v: random clock phase,
+# jitter, per-domain reset release, random synchroniser resolution) over
+# DVI_X2_SIM_SEEDS seeds, after its two planted faults are shown to fail
+# (ip/dvi/sim/x2_sim.sh)
+DVI_X2_SIM_SEEDS ?= 64
+dvi-x2-sim:
+	dune build ./ip/dvi/sim/dvi_sim.exe ./ip/cdc/bin/cdc_check.exe
+	sh ip/dvi/sim/x2_sim.sh build/dvi_x2_sim $(DVI_X2_SIM_SEEDS) $(CDC_SIM_JOBS)
 
 board-sim:
 	$(MAKE) --no-print-directory -C designs/mcu board-sim
@@ -173,8 +186,9 @@ board-sim-i9:
 names:
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p names || exit 1; done
 	@$(MAKE) --no-print-directory -C designs/soc_i9 names
+	@$(MAKE) --no-print-directory -C designs/dvi_i9 MODE=1080p30 names
 
-ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check cdc-sim icebram-check ecpbram-check
+ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check cdc-sim dvi-x2-sim icebram-check ecpbram-check
 
 dvi-i9-prog:
 	$(MAKE) --no-print-directory -C designs/dvi_i9 prog
@@ -236,4 +250,4 @@ clean:
 	dune clean
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p clean; done
 
-.PHONY: cdc-sim fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean
+.PHONY: cdc-sim dvi-x2-sim fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean

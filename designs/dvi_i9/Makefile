@@ -6,15 +6,31 @@
 #   make test       the Cyclesim tests (ip/dvi: TMDS against the model,
 #                   640x480 timing, end-to-end decode of the DDR lanes)
 #   make prog       load build/top.bit into the FPGA (SRAM only)
+#
+# MODE=1080p30 (#48) builds 1920x1080 bars through ODDRX2F gearing into
+# build-1080p30 (Dvi.Dvi_tx_x2: 74 MHz pixel clock, 185 MHz serial clock).
 .DELETE_ON_ERROR:
 ROOT      := $(abspath ../..)
-BUILD     ?= build
+MODE      ?= 640x480
 EXE       := $(ROOT)/_build/default/designs/dvi_i9/bin/main.exe
 LPF       := colorlight_i9.lpf
-CLOCK_MHZ := 125
 EXPECT_BRAM := 0
+ifeq ($(MODE),1080p30)
+BUILD     ?= build-1080p30
+# nextpnr's default for clocks it cannot derive; the fastest fabric clock
+# is the 185 MHz serial clock.
+CLOCK_MHZ := 185
+MAX_LC    := 1200
+HDMI_SIZE := 1920x1080
+else ifeq ($(MODE),640x480)
+BUILD     ?= build
+CLOCK_MHZ := 125
+HDMI_SIZE := 640x480
 # 425 TRELLIS_COMB with the pinned toolchain on 2026-12-10 (HISTORY.md).
 MAX_LC    := 600
+else
+$(error MODE must be 640x480 or 1080p30)
+endif
 
 all: $(BUILD)/top.bit resources
 
@@ -24,7 +40,7 @@ $(EXE): $(shell find src bin $(ROOT)/ip/dvi/src $(ROOT)/ip/ecp5/src -name '*.ml'
 $(BUILD)/top.v: $(EXE)
 	@mkdir -p $(BUILD)
 	@$(ROOT)/scripts/versions.sh > $(BUILD)/versions.txt
-	$(EXE) > $@
+	$(EXE) $(MODE) > $@
 
 $(BUILD)/top.json: $(BUILD)/top.v
 	yosys -q -l $(BUILD)/yosys.log -p 'synth_ecp5 -top top -json $@' $<
@@ -73,7 +89,7 @@ hdmi-check: all
 	@test "$(FPGA_I9_LEASE_HELD)" = 1 || { echo "FAIL hdmi-check: hold the fpga-i9 lease and set FPGA_I9_LEASE_HELD=1" >&2; exit 1; }
 	cd $(ROOT) && dune build ./ip/hdmi/hdmi_check.exe
 	openFPGALoader -b colorlight-i9 $(BUILD)/top.bit
-	$(ROOT)/scripts/hdmi_capture.sh $(BUILD)/hdmi.ppm
+	HDMI_SIZE=$(HDMI_SIZE) $(ROOT)/scripts/hdmi_capture.sh $(BUILD)/hdmi.ppm
 	$(ROOT)/_build/default/ip/hdmi/hdmi_check.exe bars $(BUILD)/hdmi.ppm
 
 clean:
