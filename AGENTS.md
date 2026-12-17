@@ -108,7 +108,7 @@ Follows the usual HDL split between reusable IP and chip/board top levels
 | `ip/uart/` | 8N1 UART transmitter and receiver; bench with line driver and monitors |
 | `ip/rv32/` | RV32I/RV32E core: ALU, immediate generator, decoder, multi-cycle core; lockstep bench |
 | `ip/dvi/` | DVI transmitter: TMDS encoder (with an OCaml reference model), 640x480 raster timing, colour bars, DDR lane serialiser; bench decodes the lanes |
-| `ip/hdmi/` | HDMI capture check (#47): `hdmi_check.exe` compares a frame captured from the board (`scripts/hdmi_capture.sh`, UVC dongle) with the expected picture; `make -C designs/dvi_i9 hdmi-check` under the fpga-i9 lease |
+| `ip/hdmi/` | HDMI capture check (#47): `hdmi_check.exe` compares a frame captured from the board (`scripts/hdmi_capture.sh`, UVC dongle) with the expected picture; `bars` (dvi_i9) and `bands` (soc_i9 FB=1 with the Takibi fb harness kernel in the flash slot); `make -C designs/dvi_i9 hdmi-check` and `make -C designs/soc_i9 FB=1 BUILD=build-fb hdmi-check` under the fpga-i9 lease |
 | `ip/fb/` | Framebuffer (640x480, 4 bpp indexed, BRAM) with palette and DVI scanout; `fb_contract.ml` is the register contract, `bin/contract.exe tkb` prints it for takibi; `sim/` holds the Icarus benches (`make fb-sim`, `make cdc-sim`: the asynchronous CDC bench, whose test video mode and planted faults are `Framebuffer.test_mode_timing` and `Framebuffer.Mutation`, never synthesised for a design) |
 | `ip/cdc/` | Structural CDC check over Yosys ECP5 netlists (`make cdc-check`); `test/` holds its planted controls |
 | `ip/mcu/` | The MCU (core + RAM + UART + LEDs + counters) with a `Config.t`; `gen/` holds the board generators' shared code |

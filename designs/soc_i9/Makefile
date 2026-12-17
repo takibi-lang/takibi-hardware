@@ -80,6 +80,21 @@ names: $(BUILD)/soc_board.v
 prog: $(BUILD)/top.bit
 	openFPGALoader -b colorlight-i9 $<
 
+# hdmi-check (#47), FB=1 only: load the SoC into SRAM, let the Takibi
+# riscv32 fb harness kernel (already in the flash kernel slot, written by
+# Takibi's `scripts/fpga_i9.sh hdmi-fb`) draw its colour bands, capture
+# the HDMI output with the UVC dongle and check the bands (ip/hdmi). The
+# caller holds the fpga-i9 lease and sets FPGA_I9_LEASE_HELD=1.
+HDMI_SETTLE ?= 10
+hdmi-check: $(BUILD)/top.bit
+	@test "$(FB)" = 1 || { echo "FAIL hdmi-check: needs FB=1" >&2; exit 1; }
+	@test "$(FPGA_I9_LEASE_HELD)" = 1 || { echo "FAIL hdmi-check: hold the fpga-i9 lease and set FPGA_I9_LEASE_HELD=1" >&2; exit 1; }
+	cd $(ROOT) && dune build ./ip/hdmi/hdmi_check.exe
+	openFPGALoader -b colorlight-i9 $<
+	sleep $(HDMI_SETTLE)
+	$(ROOT)/scripts/hdmi_capture.sh $(BUILD)/hdmi.ppm
+	$(ROOT)/_build/default/ip/hdmi/hdmi_check.exe bands $(BUILD)/hdmi.ppm
+
 $(FLASH_IMAGE): $(BUILD)/top.bit $(LINUX)/boot/soc.dtb $(LINUX)/kernel/arch/riscv/boot/Image
 	python3 -c 'import sys; \
 	  img = bytearray(b"\xff" * $(FLASH_KERNEL)); \
@@ -98,7 +113,7 @@ flash: $(FLASH_IMAGE)
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all fmax-seed resources names prog flash clean
+.PHONY: all fmax-seed resources names prog hdmi-check flash clean
 
 # The SDRAM data bus and the SPI flash MISO are sampled in the system
 # clock domain they are timed against (#46).

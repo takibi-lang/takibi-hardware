@@ -117,10 +117,95 @@ let bars_check file =
   print_endline "PASS hdmi-check bars"
 ;;
 
+(* hdmi_check.exe bands FRAME.ppm: soc_i9 FB=1 showing the picture the
+   Takibi riscv32 fb harness kernel draws: 8-line bands, band b in
+   palette colour b land 15, with entries 1 and 15 set to 0xFFFFFF and
+   0x3366CC and the rest Fb_contract.default_palette.
+
+   Band b's colour is the per-channel median of its two middle rows
+   (8b+3, 8b+4), taken separately in a left, a middle and a right strip
+   (so a horizontally cropped or shifted picture fails too). The capture
+   stretches levels (0xAA reads about 200..255, 0x55 about 20..70), so each
+   median is compared with every expected colour through [capture_level]
+   and must be nearest to its own, within [band_tolerance]. The same
+   frame is then checked against the bands shifted by one colour, which
+   must fail. *)
+let band_h = 8
+let band_tolerance = 90
+
+let band_palette =
+  Array.mapi Fb.Fb_contract.default_palette ~f:(fun i c ->
+    match i with
+    | 1 -> 0xFFFFFF
+    | 15 -> 0x3366CC
+    | _ -> c)
+;;
+
+(* an expected 8-bit level as the dongle reports it, roughly *)
+let capture_level v = Int.clamp_exn (((v * 224) / 100) - 150) ~min:0 ~max:255
+
+let expected_rgb i =
+  let c = band_palette.(i land 15) in
+  [| (c lsr 16) land 0xFF; (c lsr 8) land 0xFF; c land 0xFF |]
+  |> Array.map ~f:capture_level
+;;
+
+let distance a b =
+  Array.fold (Array.init 3 ~f:Fn.id) ~init:0 ~f:(fun acc c ->
+    acc + ((a.(c) - b.(c)) * (a.(c) - b.(c))))
+  |> Float.of_int
+  |> Float.sqrt
+  |> Float.iround_nearest_exn
+;;
+
+let strips = [ "left", 8, 88; "middle", 280, 360; "right", 552, 632 ]
+
+let bands_match px ~shift =
+  let errors = ref [] in
+  let err fmt = Printf.ksprintf (fun e -> errors := e :: !errors) fmt in
+  for b = 0 to (height / band_h) - 1 do
+    List.iter strips ~f:(fun (name, x0, x1) ->
+      let m =
+        Array.init 3 ~f:(fun c ->
+          median
+            (List.concat_map [ (b * band_h) + 3; (b * band_h) + 4 ] ~f:(fun y ->
+               List.map (List.range x0 x1) ~f:(fun x -> channel px ~x ~y c))))
+      in
+      let want = (b + shift) land 15 in
+      let d = distance m (expected_rgb want) in
+      let nearest =
+        List.min_elt (List.range 0 16) ~compare:(fun i j ->
+          Int.compare (distance m (expected_rgb i)) (distance m (expected_rgb j)))
+        |> Option.value_exn
+      in
+      if d > band_tolerance || (nearest <> want && distance m (expected_rgb nearest) < d)
+      then
+        err "band %d %s: (%d,%d,%d) is %d from colour %d (nearest %d)" b name m.(0) m.(1)
+          m.(2) d want nearest)
+  done;
+  List.rev !errors
+;;
+
+let bands_check file =
+  let w, h, px = read_ppm file in
+  if w <> width || h <> height then failwith (Printf.sprintf "%s: %dx%d, want 640x480" file w h);
+  let errors = bands_match px ~shift:0 in
+  let shifted = bands_match px ~shift:1 in
+  List.iter errors ~f:(printf "  %s\n");
+  printf "bands: %d error(s); bands shifted by one colour (must fail): %d error(s)\n"
+    (List.length errors) (List.length shifted);
+  if not (List.is_empty errors) || List.is_empty shifted
+  then (
+    print_endline "FAIL hdmi-check bands";
+    Stdlib.exit 1);
+  print_endline "PASS hdmi-check bands"
+;;
+
 let () =
   match Sys.get_argv () with
   | [| _; "bars"; file |] -> bars_check file
+  | [| _; "bands"; file |] -> bands_check file
   | _ ->
-    eprintf "usage: hdmi_check.exe bars FRAME.ppm\n";
+    eprintf "usage: hdmi_check.exe (bars | bands) FRAME.ppm\n";
     Stdlib.exit 2
 ;;

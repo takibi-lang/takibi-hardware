@@ -3,6 +3,6 @@
 
 (executable
  (name hdmi_check)
- (libraries dvi base stdio)
+ (libraries dvi fb base stdio)
  (preprocess
   (pps ppx_jane)))
