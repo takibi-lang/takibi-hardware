@@ -9,6 +9,8 @@
 #   make board-sim  the generated iCEstick Verilog, firmware and UART at pin
 #                   level in Icarus Verilog (catches board-top problems);
 #                   board-sim-i9 does the same for the i9 (slow, in ci)
+#   make cdc-timing every clock crossing on the routed designs within the
+#                   shorter clock period (nextpnr leaves them untimed; in ci)
 #   make cdc-sim    the framebuffer's clock crossings in an asynchronous
 #                   Icarus bench over 256 seeds, after eleven planted faults
 #                   fail (in ci)
@@ -113,6 +115,18 @@ cdc-check:
 	@echo "== designs/soc_i9 FB=1"; $(MAKE) --no-print-directory -C designs/soc_i9 FB=1 BUILD=build-fb cdc-check
 	@echo "== designs/dvi_i9 MODE=1080p30"; $(MAKE) --no-print-directory -C designs/dvi_i9 MODE=1080p30 cdc-check
 
+# cdc-timing (issue #46 slice 2): nextpnr-ecp5 cannot relate two clocks
+# (not even two outputs of one PLL) and ignores SDC false paths, so it
+# leaves every path between clocks unconstrained; this bounds each one on
+# the routed design by the shorter clock period and fails on a crossing
+# the structural check and the router disagree about (ip/cdc/src/pnr_timing.ml).
+# Places what is missing.
+cdc-timing:
+	dune build @ip/cdc/runtest
+	@for p in $(CDC_DESIGNS); do echo "== $$p"; $(MAKE) --no-print-directory -C $$p cdc-timing || exit 1; done
+	@echo "== designs/soc_i9 FB=1"; $(MAKE) --no-print-directory -C designs/soc_i9 FB=1 BUILD=build-fb cdc-timing
+	@echo "== designs/dvi_i9 MODE=1080p30"; $(MAKE) --no-print-directory -C designs/dvi_i9 MODE=1080p30 cdc-timing
+
 # cdc-sim (issue #46 slice 3): the framebuffer's crossings in an asynchronous
 # Icarus bench (ip/fb/sim/tb_cdc.v: random clock phase and jitter, reset
 # release per domain, random synchroniser resolution, random register
@@ -188,7 +202,7 @@ names:
 	@$(MAKE) --no-print-directory -C designs/soc_i9 names
 	@$(MAKE) --no-print-directory -C designs/dvi_i9 MODE=1080p30 names
 
-ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check cdc-sim dvi-x2-sim icebram-check ecpbram-check
+ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check cdc-timing cdc-sim dvi-x2-sim icebram-check ecpbram-check
 
 dvi-i9-prog:
 	$(MAKE) --no-print-directory -C designs/dvi_i9 prog
@@ -250,4 +264,4 @@ clean:
 	dune clean
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p clean; done
 
-.PHONY: cdc-sim dvi-x2-sim fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean
+.PHONY: cdc-timing cdc-sim dvi-x2-sim fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean

@@ -32,8 +32,9 @@
      does; that is the protocol's argument, written beside it in the RTL.
 
    Listed, not crossings: outputs of one PLL whose dividers divide each
-   other (an integer frequency ratio: ordinary synchronous paths, timed by
-   place and route, which slice 2 checks), and input pins declared
+   other (an integer frequency ratio: synchronous paths, which nextpnr
+   leaves untimed; Pnr_timing bounds them on the routed design, make
+   cdc-timing), and input pins declared
    synchronous I/O by their whole port name (--io-sync; each such pin must
    be captured in one domain only).
 
@@ -487,6 +488,10 @@ type report =
   ; failures : finding list
   ; domains : (string * int) list (* clock domain -> sequential inputs *)
   ; related : (string * int) list
+  ; clock_pairs : ((int * int) * bool) list
+    (* (launch clock bit, capture clock bit), related: every pair of
+       distinct clock domains with a path between them, for the
+       place-and-route timing check (Pnr_timing, slice 2) *)
   ; synchronous_io : (string * int) list
   ; checked_pins : int
   }
@@ -529,9 +534,11 @@ let anonymous name =
 
 let reg_name t c = match q_net c with Some n -> bit_name t.nl n | None -> c.name
 
-(* Clocks from one PLL are related: their paths are timed by place and
-   route like any synchronous path (slice 2 checks that they are), so they
-   are listed, not treated as crossings. *)
+(* Clocks from one PLL are related: their paths are synchronous paths, so
+   they are listed, not treated as crossings. nextpnr-ecp5 0.11 does not
+   time them (it relates no two PLL outputs and reports the path as an
+   unconstrained cross-domain path); Pnr_timing (slice 2, make
+   cdc-timing) bounds them on the routed design instead. *)
 let pll_of t = function
   | Clock n ->
     (match Hashtbl.find t.drivers n with
@@ -618,6 +625,7 @@ let check ?(io_sync = []) ?(related_pins = []) nl =
     | _ -> false
   in
   let related_paths = Hashtbl.create (module String) in
+  let clock_pairs = Hashtbl.Poly.create () in
   let sync_io = Hashtbl.create (module String) in
   let per_domain = Hashtbl.create (module String) in
   let io_domains = Hashtbl.create (module String) in
@@ -649,6 +657,12 @@ let check ?(io_sync = []) ?(related_pins = []) nl =
              Int.incr checked;
              Hashtbl.update per_domain (domain_name t own) ~f:(fun n -> Option.value n ~default:0 + 1);
              let doms = bits_domains t bits in
+             (match own with
+              | Clock c ->
+                Set.iter (Set.remove doms own) ~f:(function
+                  | Clock l -> Hashtbl.set clock_pairs ~key:(l, c) ~data:(related t own (Clock l) || declared own (Clock l))
+                  | Async _ -> ())
+              | Async _ -> ());
              let foreign =
                Set.filter (Set.remove doms own) ~f:(fun d ->
                  if related t own d || declared own d
@@ -841,6 +855,7 @@ let check ?(io_sync = []) ?(related_pins = []) nl =
   ; failures = List.rev !failures
   ; domains = Hashtbl.to_alist per_domain |> List.sort ~compare:Poly.compare
   ; related = Hashtbl.to_alist related_paths |> List.sort ~compare:Poly.compare
+  ; clock_pairs = Hashtbl.to_alist clock_pairs |> List.sort ~compare:Poly.compare
   ; synchronous_io = Hashtbl.to_alist sync_io |> List.sort ~compare:Poly.compare
   ; checked_pins = !checked
   }
@@ -859,7 +874,7 @@ let print_report r =
   List.iter r.domains ~f:(fun (k, n) -> Stdio.printf "  %s: %d sequential inputs\n" k n);
   section "synchronisers" r.syncs;
   section "handshake captures" r.handshakes;
-  Stdio.printf "related-clock paths (one PLL; timed by place and route): %d\n" (List.length r.related);
+  Stdio.printf "related-clock paths (one PLL; bounded by the place-and-route check, cdc-timing): %d\n" (List.length r.related);
   List.iter r.related ~f:(fun (k, n) -> Stdio.printf "  %s: %d inputs\n" k n);
   Stdio.printf "synchronous I/O (declared): %d\n" (List.length r.synchronous_io);
   List.iter r.synchronous_io ~f:(fun (k, n) -> Stdio.printf "  %s: %d inputs\n" k n);

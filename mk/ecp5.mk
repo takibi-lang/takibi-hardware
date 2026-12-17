@@ -137,4 +137,5 @@ clean:
 
 .PHONY: all fmax-seed resources ecpbram-check board-sim netlist-sim test verilate names prog flash clean
 
+CDC_PNR_OUT := $(BUILD)/placeholder.config
 include $(ROOT)/mk/cdc.mk

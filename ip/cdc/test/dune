@@ -3,7 +3,7 @@
  (name cdc_test)
  (inline_tests
   ; re-run when a different Yosys is on PATH (scripts/with-toolchain.sh)
-  (deps %{bin:yosys}))
+  (deps %{bin:yosys} %{bin:nextpnr-ecp5}))
  (libraries cdc hardcaml stdio)
  (preprocess
   (pps ppx_jane ppx_expect)))

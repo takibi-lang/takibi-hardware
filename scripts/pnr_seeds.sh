@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # pnr_seeds.sh BUILD OUTFLAG OUT PNR...: place and route BUILD/top.json
 # into OUT (OUTFLAG is --textcfg or --asc) with the nextpnr command PNR...,
-# logging to BUILD/nextpnr.log (issue #45).
+# logging to BUILD/nextpnr.log (issue #45) and writing nextpnr's timing
+# report of the kept placement to BUILD/report.json (make cdc-timing, #46).
 #
 # The shipped bitstream must meet timing, and whether one placement does
 # is seed noise on the tight designs: when the default seed misses timing
@@ -20,7 +21,7 @@ rm -f "$record"
 run() { # run [seed]: 0 meets timing, 1 misses it, 2 another error
   local seed_args=()
   [ $# -gt 0 ] && seed_args=(--seed "$1")
-  if "${pnr[@]}" "${seed_args[@]}" -l "$log" --json "$build/top.json" "$outflag" "$out"; then
+  if "${pnr[@]}" "${seed_args[@]}" -l "$log" --report "$build/report.json" --json "$build/top.json" "$outflag" "$out"; then
     return 0
   fi
   if grep -q "FAIL at" "$log"; then return 1; fi

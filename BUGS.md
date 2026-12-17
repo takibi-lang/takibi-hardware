@@ -149,6 +149,55 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0066: cdc-timing's first draft did not know a clock straight from a pin
+
+- Date: 2026-12-17
+- Project: ip/cdc (Pnr_timing, takibi-hardware #46 slice 2)
+- Found at: S1 (the new real-nextpnr control in ip/cdc/test/test_pnr_timing.ml,
+  before anything was committed); Found-by: the control; Catchable at: S1
+- Class: our own checks
+- Symptom: the control's routed two-clock design failed with "nextpnr
+  clock clk_b$TRELLIS_IO_IN is not a net of the netlist", and clock a
+  had no period at all.
+- Cause: (1) nextpnr renames a clock net driven by an input buffer to
+  `<port>$TRELLIS_IO_IN`; the draft only stripped the `$glbnet$` prefix
+  of a promoted global. (2) nextpnr lists a clock in the report's fmax
+  section only when it has a path of its own; the control's clock a had
+  a single flop that only launched the crossing.
+- Fix: the check maps `<port>$TRELLIS_IO_IN` to the port's net; the
+  control's source flag is a toggle so that clock a has its own path. A
+  real design clock without a period still fails, by design: its
+  crossings cannot be bounded.
+- Regression: the control itself ("the real nextpnr report of a
+  synchronised crossing passes").
+
+### B-0065: the framebuffer's pixel -> bit clock path was never timed
+
+- Date: 2026-12-17
+- Project: designs/soc_i9 FB=1, ip/cdc (takibi-hardware #46 slice 2)
+- Found at: S3 (reading nextpnr's report of soc_i9 FB=1 for slice 2);
+  Found-by: worker; Catchable at: S3
+- Class: clocking (our own checks)
+- Symptom: the structural check listed the 30 pixel-clock -> bit-clock
+  inputs (CLKOS and CLKOP of one EHXPLLL, ratio 5, same phase) as
+  "related-clock paths (one PLL; timed by place and route)", but
+  nextpnr-ecp5 0.11 reported the path only as an unconstrained
+  "cross-domain path" (1.77 ns, no check against the 8 ns bit period).
+  The two system <-> pixel crossings were unconstrained too. The path met
+  8 ns by luck of placement; nothing would have failed if it had not.
+- Cause: nextpnr does not relate two outputs of one PLL, and its SDC
+  reader takes only create_clock and an ignored set_false_path. The
+  slice 1 comment assumed place and route timed related clocks.
+- Fix: `make cdc-timing` (ip/cdc/src/pnr_timing.ml, in `make ci`):
+  pnr_seeds.sh keeps nextpnr's `--report`, and every pair of clocks the
+  structural check finds must be a cross-domain path in that report
+  within the shorter clock period; a cross-domain path the structural
+  check does not know, a crossing missing from the report and a clock
+  without a period fail.
+- Regression: ip/cdc/test/test_pnr_timing.ml: a real nextpnr report
+  passes; planted reports (too slow, related too slow, an unknown pair,
+  a missing pair, a clock without a period) are refused.
+
 ### B-0064: the framebuffer's test video mode dropped every pixel-memory write
 
 - Date: 2026-12-16

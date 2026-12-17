@@ -3,6 +3,24 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-17: cdc-timing, the crossings on the routed design (#46 slice 2)
+
+- What nextpnr-ecp5 0.11 can constrain: clock periods only. It does not
+  relate two outputs of one PLL, and its SDC reader takes create_clock
+  and a set_false_path that it ignores. So every path between two clocks
+  is an unconstrained "cross-domain path", including soc_i9 FB=1's
+  related pixel (25 MHz CLKOS) -> bit (125 MHz CLKOP) path, which slice 1
+  had listed as "timed by place and route" (B-0065).
+- make cdc-timing (in ci): pnr_seeds.sh keeps nextpnr's --report; the
+  structural check's clock pairs must each be a cross-domain path there
+  within the shorter clock period (related: the missing setup check;
+  synchronised: a datapath-only maximum delay), and nextpnr must report
+  no other. soc_i9 FB=1, the kept placement at 1274114: system -> pixel 1.23 ns of
+  20, pixel -> system 1.24 ns of 20, pixel -> bit 1.77 ns of 8. mcu_i9,
+  dvi_i9, jtag_i9 and plain soc_i9 have no clock-to-clock path.
+- Not covered: clock-network skew and hold on the related pair; I/O
+  paths (listed only, nextpnr takes no I/O timing).
+
 ## 2026-12-12: soc_i9 sim --fb (takibi #1628 work item 3)
 
 - designs/soc_i9/sim/main.exe --fb builds the SoC with the framebuffer for

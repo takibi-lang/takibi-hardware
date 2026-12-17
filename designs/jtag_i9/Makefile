@@ -23,7 +23,7 @@ $(BUILD)/top.json: $(BUILD)/top.v
 
 $(BUILD)/top.bit: $(BUILD)/top.json colorlight_i9.lpf
 	nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --lpf colorlight_i9.lpf \
-	  --json $(BUILD)/top.json --textcfg $(BUILD)/top.config
+	  --json $(BUILD)/top.json --report $(BUILD)/report.json --textcfg $(BUILD)/top.config
 	ecppack --compress $(BUILD)/top.config $@
 
 names: $(BUILD)/top.v
@@ -45,4 +45,5 @@ clean:
 
 .PHONY: all names prog jtag-test clean
 
+CDC_PNR_OUT := $(BUILD)/top.bit
 include $(ROOT)/mk/cdc.mk
