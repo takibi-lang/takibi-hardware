@@ -1,0 +1,8 @@
+; The asynchronous bench of Dvi_tx_x2's clock crossing (#48): see
+; dvi_sim.ml and the root Makefile's dvi-x2-sim target.
+
+(executable
+ (name dvi_sim)
+ (libraries dvi hardcaml stdio)
+ (preprocess
+  (pps ppx_jane)))

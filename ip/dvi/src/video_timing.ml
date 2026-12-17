@@ -38,9 +38,33 @@ let vga_640x480 =
   }
 ;;
 
+(* CEA-861 1920x1080p30 (VIC 34): 2200 x 1125 at 74.25 MHz, positive
+   syncs. dvi_i9 MODE=1080p30 (#48) runs it at 74 MHz (29.9 Hz), the
+   nearest the 25 MHz oscillator's PLL makes. Needs [Wide]. *)
+let cea_1080p30 =
+  { h_active = 1920
+  ; h_front = 88
+  ; h_sync = 44
+  ; h_back = 148
+  ; v_active = 1080
+  ; v_front = 4
+  ; v_sync = 5
+  ; v_back = 36
+  ; hsync_positive = true
+  ; vsync_positive = true
+  }
+;;
+
 let h_total m = m.h_active + m.h_front + m.h_sync + m.h_back
 let v_total m = m.v_active + m.v_front + m.v_sync + m.v_back
 
+(* [Make] gives the raster with [bits]-bit counters: the top level is the
+   10-bit one (modes up to 1024 x 1024 in total), [Wide] has 12 bits for
+   1080p (#48). *)
+module Make (W : sig
+    val bits : int
+  end) =
+struct
 module I = struct
   type 'a t =
     { clock : 'a
@@ -52,8 +76,8 @@ end
 
 module O = struct
   type 'a t =
-    { x : 'a [@bits 10]
-    ; y : 'a [@bits 10]
+    { x : 'a [@bits W.bits]
+    ; y : 'a [@bits W.bits]
     ; de : 'a
     ; hsync : 'a
     ; vsync : 'a
@@ -66,16 +90,17 @@ let create mode scope (i : _ I.t) =
   let spec = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
   let ht = h_total mode
   and vt = v_total mode in
-  assert (ht <= 1024 && vt <= 1024);
-  let%hw_var x = Always.Variable.reg ~enable:i.enable ~width:10 spec in
-  let%hw_var y = Always.Variable.reg ~enable:i.enable ~width:10 spec in
+  let width = W.bits in
+  assert (ht <= 1 lsl width && vt <= 1 lsl width);
+  let%hw_var x = Always.Variable.reg ~enable:i.enable ~width spec in
+  let%hw_var y = Always.Variable.reg ~enable:i.enable ~width spec in
   let%hw line_end = x.value ==:. ht - 1 in
   Always.(
     compile
       [ x <-- x.value +:. 1
       ; when_
           line_end
-          [ x <--. 0; y <-- mux2 (y.value ==:. vt - 1) (zero 10) (y.value +:. 1) ]
+          [ x <--. 0; y <-- mux2 (y.value ==:. vt - 1) (zero width) (y.value +:. 1) ]
       ]);
   let in_range v lo len = v >=:. lo &: (v <:. lo + len) in
   let pulse v ~lo ~len ~positive =
@@ -104,3 +129,12 @@ let hierarchical mode scope i =
   let module H = Hierarchy.In_scope (I) (O) in
   H.hierarchical ~scope ~name:"video_timing" (create mode) i
 ;;
+end
+
+include Make (struct
+    let bits = 10
+  end)
+
+module Wide = Make (struct
+    let bits = 12
+  end)

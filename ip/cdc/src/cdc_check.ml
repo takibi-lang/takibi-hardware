@@ -2,7 +2,9 @@
    (issue #46, slice 1).
 
    Every flip-flop, block RAM port and DDR output register belongs to the
-   clock net on its clock pin. Asynchronous sources are their own domains:
+   clock net on its clock pin (an ODDRX2F to its SCLK; ECLKSYNCB and
+   CLKDIVF outputs are clock nets of their own, not related to the PLL's,
+   #48). Asynchronous sources are their own domains:
    each input pin (TRELLIS_IO O), the PLL lock, and the JTAG port's outputs
    other than JTCK (which are in the JTCK domain). The cone of every
    sequential input pin is walked back through combinational cells to
@@ -238,6 +240,10 @@ let role c =
     else fail "cdc_check: %s: a registered MULT18X18D is not modelled" c.name
   | "TRELLIS_FF" -> Seq (fun p -> if String.equal p "CLK" then None else Some "CLK")
   | "ODDRX1F" -> Seq (fun p -> if String.equal p "SCLK" then None else Some "SCLK")
+  | "ODDRX2F" ->
+    (* D0..D3 are captured on SCLK; ECLK only serialises them (#48). *)
+    Seq (fun p ->
+      if String.equal p "SCLK" || String.equal p "ECLK" then None else Some "SCLK")
   | "DP16KD" -> Seq dp16kd_clock
   | "TRELLIS_DPR16X4" ->
     (* Writes on WCK; the read port is asynchronous (RAD -> DO), handled
@@ -245,6 +251,12 @@ let role c =
     Seq (fun p ->
       if List.mem [ "DI"; "WAD"; "WRE" ] p ~equal:String.equal then Some "WCK" else None)
   | "TRELLIS_IO" | "EHXPLLL" | "JTAGG" | "USRMCLK" | "$scopeinfo" -> Ignore
+  | "ECLKSYNCB" | "CLKDIVF" ->
+    (* Clock buffer and divider (#48): their outputs are clock nets, each
+       its own domain; a CLKDIVF output is not treated as related to the
+       PLL outputs, so crossings to it need a synchroniser or a dual-clock
+       RAM. *)
+    Ignore
   | k -> fail "cdc_check: cell type %s is not known to the checker" k
 ;;
 
@@ -309,7 +321,7 @@ let output_domain t (d : driver) =
      | Seq clk_of ->
        let clk =
          match c.kind with
-         | "TRELLIS_FF" | "ODDRX1F" -> clk_of "Q"
+         | "TRELLIS_FF" | "ODDRX1F" | "ODDRX2F" -> clk_of "Q"
          | "DP16KD" -> dp16kd_clock p
          | _ -> None
        in
