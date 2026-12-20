@@ -1,0 +1,7 @@
+# The riscv-formal commit the RV32 core's formal checks run against
+# (formal/rv32, takibi issue #1690). scripts/fetch_riscv_formal.sh checks it
+# out under $TAKIBI_HARDWARE_HOME/downloads (default ~/.takibi-hardware);
+# the commit hash is the content check. Bump COMMIT in its own commit and
+# rerun make formal-rv32.
+URL=https://github.com/YosysHQ/riscv-formal.git
+COMMIT=c992aa61fdfe0846c5ed90324c596202a1c69b76

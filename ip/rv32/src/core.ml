@@ -158,6 +158,40 @@ module O = struct
   [@@deriving hardcaml]
 end
 
+(* RISC-V Formal Interface (RVFI, riscv-formal; takibi #1690), one retire
+   per cycle (NRET = 1, ILEN = XLEN = 32). Only built when [create] gets
+   [~rvfi]: the record is handed to that callback, so the core's ports
+   and its synthesised logic are unchanged without it. Memory fields are
+   in the aligned form (RISCV_FORMAL_ALIGNED_MEM): word address, byte-lane
+   masks, lane-placed data. A synchronous trap that halts the core retires
+   with [trap] = [halt] = 1. *)
+module Rvfi = struct
+  type 'a t =
+    { valid : 'a
+    ; order : 'a [@bits 64]
+    ; insn : 'a [@bits 32]
+    ; trap : 'a
+    ; halt : 'a
+    ; intr : 'a
+    ; mode : 'a [@bits 2]
+    ; ixl : 'a [@bits 2]
+    ; rs1_addr : 'a [@bits 5]
+    ; rs2_addr : 'a [@bits 5]
+    ; rs1_rdata : 'a [@bits 32]
+    ; rs2_rdata : 'a [@bits 32]
+    ; rd_addr : 'a [@bits 5]
+    ; rd_wdata : 'a [@bits 32]
+    ; pc_rdata : 'a [@bits 32]
+    ; pc_wdata : 'a [@bits 32]
+    ; mem_addr : 'a [@bits 32]
+    ; mem_rmask : 'a [@bits 4]
+    ; mem_wmask : 'a [@bits 4]
+    ; mem_rdata : 'a [@bits 32]
+    ; mem_wdata : 'a [@bits 32]
+    }
+  [@@deriving hardcaml]
+end
+
 module Tlb_entry = struct
   type t =
     { valid : Always.Variable.t
@@ -203,6 +237,7 @@ let create
   ?(barrel_shift = false)
   ?(hartid = 0)
   ?(reset_pc = 0)
+  ?rvfi
   ~(base : Rv32_model.Isa.base) scope (i : _ I.t) =
   let zicsr = zicsr || s in
   let reg_bits = Int.ceil_log2 (Rv32_model.Isa.num_regs base) in
@@ -270,8 +305,19 @@ let create
   in
   let%hw imm = (Imm.create { Imm.I.insn = ir }).imm in
   let%hw alu_b = mux2 (dec.op |: dec.branch) b imm in
+  (* EXPERIMENT=rvfi-planted-sub (environment, at generation time) plants
+     a bug, SUB computing ADD: the negative control of the riscv-formal
+     checks (formal/rv32, takibi #1690), which must fail on it. *)
+  let planted_sub =
+    Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-sub")
+  in
   let alu =
-    Alu.create { Alu.I.a; b = alu_b; funct3; alt = dec.op &: alt }
+    Alu.create
+      { Alu.I.a
+      ; b = alu_b
+      ; funct3
+      ; alt = (if planted_sub then dec.op &: alt &: (funct3 <>:. 0) else dec.op &: alt)
+      }
     |> Alu.O.Of_signal.apply_names ~prefix:"alu_"
   in
   (* One adder for every address: pc-relative (JAL, branches, AUIPC) or
@@ -739,6 +785,8 @@ let create
   let%hw_var retire_cause = Always.Variable.wire ~default:(zero 32) in
   let%hw_var retire_irq = Always.Variable.wire ~default:gnd in
   let%hw_var fetch_fault = Always.Variable.wire ~default:gnd in
+  (* the cycle a synchronous trap halts the core (RVFI only) *)
+  let%hw_var halting = Always.Variable.wire ~default:gnd in
   let%hw_var overlapping = Always.Variable.wire ~default:gnd in
   (* With fetches translated (#23), the overlapped fetch of the next
      sequential instruction in the same page uses the page of the current
@@ -863,7 +911,7 @@ let create
       [ if_
           (if zicsr then vec <>:. 0 else gnd)
           (enter_trap ~cause:(uresize cause 32) ~tval ~deleg)
-          [ trap <--. code; sm.set_next Halted ]
+          [ trap <--. code; halting <-- vdd; sm.set_next Halted ]
       ]
   in
   let code n = of_int ~width:5 n in
@@ -1303,6 +1351,36 @@ let create
         pc.value
         (if fetch_overlap then mux2 mem_op agu next_pc else agu)
   in
+  Option.iter rvfi ~f:(fun sink ->
+    let valid = retire.value |: halting.value in
+    let%hw_var rvfi_order = Always.Variable.reg ~width:64 spec in
+    Always.(compile [ when_ valid [ rvfi_order <-- rvfi_order.value +:. 1 ] ]);
+    let rf_addr x = uresize x 5 in
+    let load_retire = retire.value &: sm.is Load in
+    let store_retire = retire.value &: mem_write.value in
+    sink
+      { Rvfi.valid
+      ; order = rvfi_order.value
+      ; insn = mux2 (retire_irq.value |: fetch_fault.value) (zero 32) ir
+      ; trap = halting.value |: retire_trap.value
+      ; halt = halting.value
+      ; intr = gnd
+      ; mode = priv
+      ; ixl = of_int ~width:2 1
+      ; rs1_addr = rf_addr (rs1_field ir)
+      ; rs2_addr = rf_addr (rs2_field ir)
+      ; rs1_rdata = a
+      ; rs2_rdata = b
+      ; rd_addr = mux2 rf_we.value (rf_addr rd) (zero 5)
+      ; rd_wdata = mux2 rf_we.value rf_wdata.value (zero 32)
+      ; pc_rdata = pc.value
+      ; pc_wdata = retire_next_pc.value
+      ; mem_addr = daddr.:[31, 2] @: zero 2
+      ; mem_rmask = mux2 load_retire store_mask (zero 4)
+      ; mem_wmask = mux2 store_retire store_mask (zero 4)
+      ; mem_rdata = i.mem_rdata
+      ; mem_wdata = store_data
+      });
   { O.mem_addr
   ; mem_read = mem_read.value
   ; mem_write = mem_write.value
@@ -1345,6 +1423,7 @@ let hierarchical
   ?barrel_shift
   ?hartid
   ?reset_pc
+  ?rvfi
   ~base
   scope
   =
@@ -1364,5 +1443,6 @@ let hierarchical
        ?barrel_shift
        ?hartid
        ?reset_pc
+       ?rvfi
        ~base)
 ;;

@@ -149,6 +149,24 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0070: riscv-formal runner read a failed proof as a pass
+
+- Date: 2026-12-20
+- Project: formal/rv32/run.sh (takibi #1690, riscv-formal stage 1)
+- Found at: S0f (the planted-bug control, make -C formal rv32-negative,
+  on its first run); Found-by: test; Catchable at: S0f (negative control)
+- Class: checking tool
+- Symptom: with SUB planted to compute ADD, the runner printed
+  "PASS insn_sub_ch0" although sby's log said "Assert failed" and
+  "DONE (FAIL, rc=0)".
+- Cause: genchecks.py writes "expect pass,fail" into every .sby file, so
+  sby exits 0 on a failed proof; the first runner took the exit status as
+  the verdict.
+- Fix: run.sh takes the verdict from the log's "DONE (PASS" line only.
+- Regression: make -C formal rv32-negative requires insn_sub to fail on
+  the planted bug and finds "Assert failed" in its log; with the old
+  runner it fails ("the planted SUB bug passed insn_sub").
+
 ### B-0069: a build's seed search ran nextpnr with no time bound
 
 - Date: 2026-12-17

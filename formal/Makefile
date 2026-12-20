@@ -28,10 +28,32 @@ negative: build/arbiter_b0048.v
 	  then echo "FAIL: the B-0048 arbiter passed the proof" >&2; exit 1; \
 	  else grep -q 'failed assertion' build/negative.log && echo "OK: the B-0048 arbiter fails the proof"; fi
 
+# riscv-formal on the RV32I core (takibi #1690, stage 1; rv32/run.sh):
+# the RV32I instruction checks and reg, pc_fwd, pc_bwd, causal, unique.
+# Not in all (and so not in make ci): it takes minutes on many cores.
+# rv32-negative plants a bug (SUB computes ADD) that insn_sub must find.
+RV32_GEN := $(ROOT)/_build/default/ip/rv32/bin/rvfi_verilog.exe
+RV32_SOURCES := $(shell find $(ROOT)/ip/rv32/src $(ROOT)/ip/rv32/bin $(ROOT)/models -name '*.ml' -o -name dune)
+
+build/rv32_rvfi.v build/rv32_rvfi_planted.v: $(RV32_SOURCES)
+	@mkdir -p build
+	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
+	$(if $(filter build/rv32_rvfi_planted.v,$@),EXPERIMENT=rvfi-planted-sub) $(RV32_GEN) > $@
+
+rv32: build/rv32_rvfi.v
+	rv32/run.sh build/rv32_rvfi.v build/rv32
+
+rv32-negative: build/rv32_rvfi_planted.v
+	@if rv32/run.sh build/rv32_rvfi_planted.v build/rv32_planted insn_sub_ch0; \
+	  then echo "FAIL: the planted SUB bug passed insn_sub" >&2; exit 1; \
+	  elif grep -q 'Assert failed' build/rv32_planted/cores/takibi_rv32/checks/insn_sub_ch0.log; \
+	  then echo "OK: insn_sub fails on the planted SUB bug"; \
+	  else cat build/rv32_planted/cores/takibi_rv32/checks/insn_sub_ch0.log; exit 1; fi
+
 clean:
 	rm -rf build arbiter_*/
 
-.PHONY: all arbiter negative clean
+.PHONY: all arbiter negative clean rv32 rv32-negative
 
 # Small RTL-to-generic-Yosys-netlist equivalence and Verilator SVA pilots.
 .PHONY: eqy-uart sva-uart

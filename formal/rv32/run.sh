@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# riscv-formal on the RV32I core (takibi #1690, stage 1). Called by
+# formal/Makefile; needs yosys, sby and yices on PATH (the pinned OSS CAD
+# Suite: scripts/with-toolchain.sh pinned).
+#
+#   run.sh VERILOG DIR [CHECK...]
+#
+# Copies the pinned riscv-formal (scripts/fetch_riscv_formal.sh) checks and
+# instruction models into DIR, adds this core as cores/takibi_rv32
+# (checks.cfg, wrapper.sv, VERILOG), generates the checks and runs them
+# (all, or the named ones such as insn_sub_ch0) in parallel, JOBS at a time
+# (default: the number of CPUs). Prints one line per check and exits 0 only
+# if every check passed. The generated .sby files say "expect pass,fail",
+# so sby exits 0 on a failed proof too: the verdict is its DONE line.
+# Logs: DIR/cores/takibi_rv32/checks/<check>.log.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+verilog=$(realpath "${1:?usage: run.sh VERILOG DIR [CHECK...]}")
+dir=${2:?usage: run.sh VERILOG DIR [CHECK...]}
+shift 2
+rf=$("$here/../../scripts/fetch_riscv_formal.sh")
+rm -rf "$dir"
+mkdir -p "$dir/cores/takibi_rv32"
+(cd "$rf" && git archive HEAD checks insns) | tar -x -C "$dir"
+cp "$here/checks.cfg" "$here/wrapper.sv" "$dir/cores/takibi_rv32/"
+cp "$verilog" "$dir/cores/takibi_rv32/rv32_rvfi.v"
+cd "$dir/cores/takibi_rv32"
+python3 -I ../../checks/genchecks.py > genchecks.log
+cd checks
+if [ $# -gt 0 ]; then checks=("$@"); else checks=($(ls *.sby | sed 's/\.sby$//')); fi
+for c in "${checks[@]}"; do [ -f "$c.sby" ] || { echo "run.sh: no check $c" >&2; exit 2; }; done
+printf '%s\n' "${checks[@]}" |
+  xargs -P "${JOBS:-$(nproc)}" -I{} sh -c \
+    'sby -f {}.sby > {}.log 2>&1; if grep -q "DONE (PASS" {}.log; then echo "PASS {}"; else echo "FAIL {}"; fi' |
+  sort | tee summary.txt
+! grep -q '^FAIL' summary.txt

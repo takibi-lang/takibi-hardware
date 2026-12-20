@@ -113,6 +113,15 @@ data with the reference memory.
   equivalent to a generic Yosys netlist after one synchronous reset edge.
   Both outputs are proved together and subsequent inputs are unconstrained.
   A different baud divisor must produce a counterexample.
+- `make formal-rv32` (takibi #1690) runs riscv-formal, pinned by commit
+  in formal/riscv-formal.lock and fetched by scripts/fetch_riscv_formal.sh,
+  on the base RV32I core with its RVFI record (`Core.create ~rvfi`): the
+  37 RV32I instruction checks and reg, pc_fwd, pc_bwd, causal and unique at
+  depth 20, against an unconstrained memory bus. A planted bug (SUB
+  computes ADD, EXPERIMENT=rvfi-planted-sub) must fail insn_sub. It takes
+  minutes on many cores, so it is not in `make ci` (takibi #1919 places it
+  in a slow tier). Not covered yet: the pipeline, M, Zicsr, liveness
+  (takibi #1915-#1918).
 - `make -C formal sva-uart` checks the transmitter's idle level and frame
   timing in Verilator. It checks start and stop bits, the busy interval,
   and return to idle. Suppressing the start bit must fail the frame

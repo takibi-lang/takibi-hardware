@@ -243,6 +243,11 @@ soc-i9-prog: soc-i9
 formal:
 	$(MAKE) --no-print-directory -C formal
 
+# riscv-formal on the RV32I core and its planted-bug control (takibi #1690;
+# formal/rv32). Slow (minutes on many cores), so not in ci.
+formal-rv32:
+	$(MAKE) --no-print-directory -C formal rv32 rv32-negative
+
 # JTAG from the fabric (#10): load designs/jtag_i9, then drscan ER1.
 jtag-test:
 	$(MAKE) -C designs/jtag_i9 prog jtag-test
@@ -275,4 +280,4 @@ clean:
 	dune clean
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p clean; done
 
-.PHONY: cdc-timing cdc-sim dvi-x2-sim fb-sim dvi-i9-prog formal jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean
+.PHONY: cdc-timing cdc-sim dvi-x2-sim fb-sim dvi-i9-prog formal formal-rv32 jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean
