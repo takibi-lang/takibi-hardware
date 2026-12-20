@@ -40,6 +40,23 @@ build/rv32_rvfi.v build/rv32_rvfi_planted.v: $(RV32_SOURCES)
 	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
 	$(if $(filter build/rv32_rvfi_planted.v,$@),EXPERIMENT=rvfi-planted-sub) $(RV32_GEN) > $@
 
+build/rv32p_rvfi.v build/rv32p_rvfi_planted.v: $(RV32_SOURCES)
+	@mkdir -p build
+	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
+	$(if $(filter build/rv32p_rvfi_planted.v,$@),EXPERIMENT=rvfi-planted-bypass) $(RV32_GEN) pipeline > $@
+
+# The pipelined core (takibi #1915): the same runner with formal/rv32p's
+# checks.cfg and wrapper; the planted control drops EX's rs2 forwarding.
+rv32p: build/rv32p_rvfi.v
+	RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p
+
+rv32p-negative: build/rv32p_rvfi_planted.v
+	@if RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi_planted.v build/rv32p_planted reg_ch0; \
+	  then echo "FAIL: the planted bypass bug passed reg" >&2; exit 1; \
+	  elif grep -q 'Assert failed' build/rv32p_planted/cores/takibi_rv32/checks/reg_ch0.log; \
+	  then echo "OK: reg fails on the planted bypass bug"; \
+	  else cat build/rv32p_planted/cores/takibi_rv32/checks/reg_ch0.log; exit 1; fi
+
 rv32: build/rv32_rvfi.v
 	rv32/run.sh build/rv32_rvfi.v build/rv32
 
@@ -53,7 +70,7 @@ rv32-negative: build/rv32_rvfi_planted.v
 clean:
 	rm -rf build arbiter_*/
 
-.PHONY: all arbiter negative clean rv32 rv32-negative
+.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative
 
 # Small RTL-to-generic-Yosys-netlist equivalence and Verilator SVA pilots.
 .PHONY: eqy-uart sva-uart

@@ -243,10 +243,11 @@ soc-i9-prog: soc-i9
 formal:
 	$(MAKE) --no-print-directory -C formal
 
-# riscv-formal on the RV32I core and its planted-bug control (takibi #1690;
-# formal/rv32). Slow (minutes on many cores), so not in ci.
+# riscv-formal on the RV32I core and on the pipeline, each with its
+# planted-bug control (takibi #1690, #1915; formal/rv32, formal/rv32p).
+# Slow (minutes on many cores), so not in ci.
 formal-rv32:
-	$(MAKE) --no-print-directory -C formal rv32 rv32-negative
+	$(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative
 
 # JTAG from the fabric (#10): load designs/jtag_i9, then drscan ER1.
 jtag-test:

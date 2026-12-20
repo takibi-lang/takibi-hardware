@@ -12,6 +12,8 @@
 # (default: the number of CPUs). Prints one line per check and exits 0 only
 # if every check passed. The generated .sby files say "expect pass,fail",
 # so sby exits 0 on a failed proof too: the verdict is its DONE line.
+# RVFI_CORE_DIR names the directory of checks.cfg and wrapper.sv
+# (default formal/rv32; formal/rv32p for the pipeline, takibi #1915).
 # Logs: DIR/cores/takibi_rv32/checks/<check>.log.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,7 +24,8 @@ rf=$("$here/../../scripts/fetch_riscv_formal.sh")
 rm -rf "$dir"
 mkdir -p "$dir/cores/takibi_rv32"
 (cd "$rf" && git archive HEAD checks insns) | tar -x -C "$dir"
-cp "$here/checks.cfg" "$here/wrapper.sv" "$dir/cores/takibi_rv32/"
+cfg=${RVFI_CORE_DIR:-$here}
+cp "$cfg/checks.cfg" "$cfg/wrapper.sv" "$dir/cores/takibi_rv32/"
 cp "$verilog" "$dir/cores/takibi_rv32/rv32_rvfi.v"
 cd "$dir/cores/takibi_rv32"
 python3 -I ../../checks/genchecks.py > genchecks.log

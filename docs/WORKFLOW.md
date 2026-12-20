@@ -120,8 +120,17 @@ data with the reference memory.
   depth 20, against an unconstrained memory bus. A planted bug (SUB
   computes ADD, EXPERIMENT=rvfi-planted-sub) must fail insn_sub. It takes
   minutes on many cores, so it is not in `make ci` (takibi #1919 places it
-  in a slow tier). Not covered yet: the pipeline, M, Zicsr, liveness
-  (takibi #1915-#1918).
+  in a slow tier). Then the same on the pipelined core (takibi #1915,
+  formal/rv32p; `Pipeline.create ~rvfi ~altops`, separate unconstrained
+  instruction and data ports): the RV32I and RV32M instruction checks at
+  depth 20 (divisions 45), pc_bwd, causal and unique at 20, reg and
+  pc_fwd at 15, with boolector. M results are riscv-formal's ALTOPS
+  functions there (real multiplication does not finish in the solver), so
+  the M arithmetic itself stays on the lockstep bench. A planted bug (EX
+  does not forward C's result to rs2, EXPERIMENT=rvfi-planted-bypass)
+  must fail reg. Not covered yet: Zicsr, interrupts, the A extension
+  (stock riscv-formal has no checks for it; lockstep bench), liveness
+  (takibi #1916-#1918).
 - `make -C formal sva-uart` checks the transmitter's idle level and frame
   timing in Verilator. It checks start and stop bits, the busy interval,
   and return to idle. Suppressing the start bit must fail the frame

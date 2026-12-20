@@ -56,7 +56,7 @@ module O = struct
   [@@deriving hardcaml]
 end
 
-let create ?(reset_pc = 0) ~base scope (i : _ I.t) =
+let create ?(reset_pc = 0) ?rvfi ?(altops = false) ~base scope (i : _ I.t) =
   let ( -- ) = Scope.naming scope in
   let reg_bits = Int.ceil_log2 (Rv32_model.Isa.num_regs base) in
   let spec = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
@@ -117,7 +117,9 @@ let create ?(reset_pc = 0) ~base scope (i : _ I.t) =
   and c_cause = r "c_cause" 4
   and c_tval = r "c_tval" 32
   and c_step = r "c_step" 2 (* 0: not started, 1: read issued, 2: AMO write *)
-  and c_amo_old = r "c_amo_old" 32 in
+  and c_amo_old = r "c_amo_old" 32
+  (* rs1 as EX forwarded it (RVFI only; rs2 is c_store) *)
+  and c_rs1 = r "c_rs1" 32 in
   (* CSRs *)
   let mstatus_mie = r "mstatus_mie" 1
   and mstatus_mpie = r "mstatus_mpie" 1
@@ -149,7 +151,9 @@ let create ?(reset_pc = 0) ~base scope (i : _ I.t) =
   and dmem_read = w "dmem_read" ~default:gnd
   and dmem_write = w "dmem_write" ~default:gnd
   and dmem_wdata = w "dmem_wdata" ~default:(zero 32)
-  and decision = w "decision" ~default:gnd in
+  and decision = w "decision" ~default:gnd
+  (* the cycle a synchronous trap halts the core (RVFI only) *)
+  and halting = w "halting" ~default:gnd in
   (* ---------------------------------------------------------------- *)
   (* C: decode and data *)
   let cd = decode c_insn.value in
@@ -308,7 +312,17 @@ let create ?(reset_pc = 0) ~base scope (i : _ I.t) =
       v
   in
   let a = bypass_alu ~rs:(rs1_of ex_insn.value) ex_a.value -- "ex_a_fwd" in
-  let b = bypass_alu ~rs:(rs2_of ex_insn.value) ex_b.value -- "ex_b_fwd" in
+  (* EXPERIMENT=rvfi-planted-bypass (environment, at generation time)
+     plants a bug, no forwarding of C's result to rs2: the negative
+     control of the riscv-formal checks on the pipeline (formal/rv32p,
+     takibi #1915), which must fail on it. *)
+  let planted_bypass =
+    Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-bypass")
+  in
+  let b =
+    (if planted_bypass then ex_b.value else bypass_alu ~rs:(rs2_of ex_insn.value) ex_b.value)
+    -- "ex_b_fwd"
+  in
   (* EX needs C's result and does not have it in [a]/[b] this cycle *)
   let ex_needs_c = ex_dep &: (~:(c_done.value) |: c_loads) -- "ex_needs_c" in
   let x_funct3 = ex_insn.value.:[14, 12] in
@@ -357,6 +371,32 @@ let create ?(reset_pc = 0) ~base scope (i : _ I.t) =
     let p = ext a_signed ex_a.value *+ ext b_signed ex_b.value in
     mux2 (x_funct3 ==:. 0) p.:[31, 0] p.:[63, 32]
   in
+  (* [~altops] (riscv-formal only, takibi #1915) replaces the M results
+     with riscv-formal's RISCV_FORMAL_ALTOPS functions of the operands: an
+     add or subtract xored with a per-instruction constant. Multiplication
+     and division in a solver do not finish at the pipeline's depth; with
+     them the checks still cover decoding, operand capture, forwarding,
+     stalls, timing and the write back of every M instruction, while the
+     arithmetic itself stays checked by the lockstep bench against the
+     model. The divider keeps its 32 cycles. *)
+  let altops_result =
+    let add = ex_a.value +: ex_b.value
+    and sub = ex_a.value -: ex_b.value in
+    let mask m = of_int ~width:32 (Int64.to_int_exn (Int64.( land ) m 0xffffffffL)) in
+    let f funct3 =
+      match funct3 with
+      | 0 -> add ^: mask 0x2cdf52a55876063eL
+      | 1 -> add ^: mask 0x15d01651f6583fb7L
+      | 2 -> sub ^: mask 0xea3969edecfbe137L
+      | 3 -> add ^: mask 0xd13db50d949ce5e8L
+      | 4 -> sub ^: mask 0x29bbf66f7f8529ecL
+      | 5 -> sub ^: mask 0x8c629acb10e8fd70L
+      | 6 -> sub ^: mask 0xf5b7d8538da68fa5L
+      | _ -> sub ^: mask 0xbc4402413138d0e1L
+    in
+    mux x_funct3 (List.init 8 ~f)
+  in
+  let product = if altops then altops_result else product in
   let div_signed = ~:(x_funct3.:(0)) in
   let abs_if neg x = mux2 neg (negate x) x in
   let div_divisor = abs_if (div_signed &: msb ex_b.value) ex_b.value in
@@ -368,6 +408,7 @@ let create ?(reset_pc = 0) ~base scope (i : _ I.t) =
       (abs_if div_neg_r.value div_rem.value)
       (abs_if div_neg_q.value div_quot.value)
   in
+  let div_result = if altops then altops_result else div_result in
   (* EX is ready to hand its instruction to C *)
   let ex_finished =
     mux2
@@ -469,7 +510,7 @@ let create ?(reset_pc = 0) ~base scope (i : _ I.t) =
                    ; c_done <-- vdd
                    ; c_step <--. 0
                    ]
-                   [ halted <-- vdd ]
+                   [ halted <-- vdd; halting <-- vdd ]
                ]
              in
              if_
@@ -631,6 +672,7 @@ let create ?(reset_pc = 0) ~base scope (i : _ I.t) =
             <-- mux2 xd.mul mul_result.value (mux2 xd.div div_result x_result)
           ; c_addr <-- agu
           ; c_store <-- b
+          ; c_rs1 <-- a
           ; c_src
             <-- mux2 xd.csr_imm (uresize ex_insn.value.:[19, 15] 32) a
           ; c_next <-- x_next
@@ -744,10 +786,47 @@ let create ?(reset_pc = 0) ~base scope (i : _ I.t) =
     ; reservation_lost = gnd
     }
   in
+  (* RVFI (takibi #1915), as Core's: built only with [~rvfi], so the
+     ports and the synthesised logic are unchanged without it (c_rs1 and
+     halting then have no reader and are removed). An interrupt entry
+     replaces the instruction in C: it retires with insn = 0 and trap. *)
+  Option.iter rvfi ~f:(fun sink ->
+    let valid = retire.value |: halting.value in
+    let rvfi_order = r "rvfi_order" 64 in
+    Always.(compile [ when_ valid [ rvfi_order <-- rvfi_order.value +:. 1 ] ]);
+    let rf_addr x = uresize x 5 in
+    let insn = c_insn.value in
+    let not_irq = ~:(retire_irq.value) in
+    let reads = retire.value &: ~:(retire_trap.value) &: (cd.load |: cd.lr |: cd.amo) in
+    let writes = retire.value &: retire_mem_we.value &: ~:(retire_trap.value) in
+    { Core.Rvfi.valid
+      ; order = rvfi_order.value
+      ; insn = mux2 not_irq insn (zero 32)
+      ; trap = halting.value |: retire_trap.value
+      ; halt = halting.value
+      ; intr = gnd
+      ; mode = of_int ~width:2 3
+      ; ixl = of_int ~width:2 1
+      ; rs1_addr = mux2 not_irq (rf_addr (rs1_of insn)) (zero 5)
+      ; rs2_addr = mux2 not_irq (rf_addr (rs2_of insn)) (zero 5)
+      ; rs1_rdata = mux2 not_irq c_rs1.value (zero 32)
+      ; rs2_rdata = mux2 not_irq c_store.value (zero 32)
+      ; rd_addr = mux2 rf_we.value (rf_addr c_rd) (zero 5)
+      ; rd_wdata = mux2 rf_we.value rf_wdata.value (zero 32)
+      ; pc_rdata = c_pc.value
+      ; pc_wdata = mux2 halting.value c_next.value retire_next.value
+      ; mem_addr = c_addr.value.:[31, 2] @: zero 2
+      ; mem_rmask = mux2 reads store_mask (zero 4)
+      ; mem_wmask = mux2 writes store_mask (zero 4)
+      ; mem_rdata = mux2 cd.amo c_amo_old.value i.mem_rdata
+      ; mem_wdata = dmem_wdata.value
+      }
+    |> Core.Rvfi.Of_signal.apply_names ~prefix:"rvfi_" ~naming_op:( -- )
+    |> sink);
   { O.core; imem_addr = fetch_pc; imem_read = request }
 ;;
 
-let hierarchical ?reset_pc ~base scope =
+let hierarchical ?reset_pc ?rvfi ?altops ~base scope =
   let module H = Hierarchy.In_scope (I) (O) in
-  H.hierarchical ~scope ~name:"rv32_pipeline" (create ?reset_pc ~base)
+  H.hierarchical ~scope ~name:"rv32_pipeline" (create ?reset_pc ?rvfi ?altops ~base)
 ;;
