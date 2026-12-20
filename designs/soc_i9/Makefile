@@ -27,7 +27,11 @@ LPF      := colorlight_i9.lpf
 FB_LPF   := $(if $(filter 1,$(FB)),--lpf colorlight_i9_fb.lpf)
 FB_DEFINE := $(if $(filter 1,$(FB)),-DFB)
 CLOCK_MHZ = $$($(EXE) clock-mhz)
-PNR      = nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF) $(FB_LPF)
+# --placer-heap-timingweight 30 (default 10; takibi#1692): the placer
+# weighs timing three times more. 10-seed medians of the 50 MHz core clock,
+# FB=1, OSS CAD Suite 2026-10-28: 54.81 MHz without, 55.54 MHz with it
+# (HISTORY.md, 2026-12-20).
+PNR      = nextpnr-ecp5 -q --45k --package CABGA381 --speed 6 --freq $(CLOCK_MHZ) --lpf $(LPF) $(FB_LPF) --placer-heap-timingweight 30
 # Raise deliberately and note why in HISTORY.md.
 # 14358 with two cores (HARTS=2, #9).
 # FB=1 (takibi #1628): 10511 measured on 2026-12-12 with one core.

@@ -149,6 +149,26 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0071: Verilator 5.055 (OSS CAD Suite 2026-12-19) aborts every hardcaml_verilator simulation
+
+- Date: 2026-12-20
+- Project: toolchain (takibi #1692, the OSS CAD Suite refresh); make verilate
+- Found at: S0 (make ci with the candidate pin); Found-by: test;
+  Catchable at: S0 (make ci)
+- Class: toolchain
+- Symptom: make verilate fails on the first Verilator design
+  (designs/hello): "%Error: verilated.cpp:3607: VerilatedContext already
+  has a model registered under hierarchical path 'TOP'". The same tree
+  passes with OSS CAD Suite 2026-10-28 (Verilator 5.053 devel); the
+  result follows the toolchain, not our sources.
+- Cause: Verilator 5.055 refuses a second model under one hierarchical
+  name in a context; hardcaml_verilator v0.17 (opam pin) creates its
+  models under the default name 'TOP'. Not analysed further.
+- Fix: none yet. The pin stays at 2026-10-28 until a suite whose
+  Verilator works with hardcaml_verilator is chosen, or the binding is
+  changed (takibi #1692, maintainer decision).
+- Regression: make ci (make verilate) with the candidate pin.
+
 ### B-0070: riscv-formal runner read a failed proof as a pass
 
 - Date: 2026-12-20

@@ -3,6 +3,18 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-20: soc_i9 placer timing weight; OSS CAD Suite trial (takibi#1692)
+
+- soc_i9's PNR passes --placer-heap-timingweight 30 (default 10).
+- soc_i9 FB=1, 10 nextpnr seeds each, median (min-max) of the 50 MHz core
+  clock: OSS CAD Suite 2026-10-28 54.81 (51.18-55.65), with the flag
+  55.54 (54.56-57.55); 2026-12-19 52.90 (49.44-55.15), with the flag
+  54.18 (51.78-58.07). The 10% goal (55 MHz) is met only with the flag on
+  the pinned suite, by a thin margin.
+- The pin stays at 2026-10-28: 2026-12-19's Verilator 5.055 aborts every
+  hardcaml_verilator simulation (B-0071). Its Yosys 0.72 also adds area:
+  soc_i9 FB=1 10618 -> 11047 TRELLIS_COMB.
+
 ## 2026-12-17: soc_i9 HARTS=2 FB=1 budget, fmax seed timeout (#60, #59)
 
 - MAX_LC for soc_i9 HARTS=2 FB=1 is 19000: #58 measured 16881
