@@ -119,8 +119,9 @@ data with the reference memory.
   37 RV32I instruction checks and reg, pc_fwd, pc_bwd, causal and unique at
   depth 20, against an unconstrained memory bus. A planted bug (SUB
   computes ADD, EXPERIMENT=rvfi-planted-sub) must fail insn_sub. It takes
-  minutes on many cores, so it is not in `make ci` (takibi #1919 places it
-  in a slow tier). Then the same on the pipelined core (takibi #1915,
+  minutes on many cores, so it is not in `make ci`: takibi's
+  hardware_publish.sh runs the whole matrix on every core-tier rev before
+  pushing it (takibi #1919). Then the same on the pipelined core (takibi #1915,
   formal/rv32p; `Pipeline.create ~rvfi ~altops`, separate unconstrained
   instruction and data ports): the RV32I and RV32M instruction checks at
   depth 20 (divisions 45), pc_bwd, causal and unique at 20, reg and
@@ -131,6 +132,12 @@ data with the reference memory.
   must fail reg. Not covered yet: Zicsr, interrupts, the A extension
   (stock riscv-formal has no checks for it; lockstep bench), liveness
   (takibi #1916-#1918).
+- `make formal-rv32-smoke` (takibi #1947), in `make ci`: the subset of
+  `make formal-rv32` that takes about 4 minutes with 12 solvers at a time.
+  pc_bwd, causal and unique on both cores, the pipelined core's
+  instruction checks, the multi-cycle core's instruction checks without
+  its 8 slow load/store checks, and both planted-bug controls; reg and
+  pc_fwd stay in the full matrix.
 - `make -C formal sva-uart` checks the transmitter's idle level and frame
   timing in Verilator. It checks start and stop bits, the busy interval,
   and return to idle. Suppressing the start bit must fail the frame

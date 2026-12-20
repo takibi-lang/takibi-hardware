@@ -213,7 +213,7 @@ names:
 	@$(MAKE) --no-print-directory -C designs/soc_i9 names
 	@$(MAKE) --no-print-directory -C designs/dvi_i9 MODE=1080p30 names
 
-ci: langcheck selftest test formal arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check cdc-timing cdc-sim dvi-x2-sim icebram-check ecpbram-check
+ci: langcheck selftest test formal formal-rv32-smoke arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check cdc-timing cdc-sim dvi-x2-sim icebram-check ecpbram-check
 
 dvi-i9-prog:
 	$(MAKE) --no-print-directory -C designs/dvi_i9 prog
@@ -249,6 +249,17 @@ formal:
 formal-rv32:
 	$(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative
 
+# The riscv-formal smoke subset in make ci (takibi #1947): both cores'
+# instruction checks plus pc_bwd, causal, unique and the two planted-bug
+# controls, concurrently (formal/Makefile splits 12 solver slots; about 4
+# minutes on the 24-CPU host). The full formal-rv32 matrix gates takibi's
+# hardware_publish.sh (takibi #1919). The Verilog is generated first,
+# serially: two dune builds in one tree abort on its lock.
+RV32_FORMAL_VERILOG := build/rv32_rvfi.v build/rv32_rvfi_planted.v build/rv32p_rvfi.v build/rv32p_rvfi_planted.v
+formal-rv32-smoke:
+	$(MAKE) --no-print-directory -C formal $(RV32_FORMAL_VERILOG)
+	$(MAKE) --no-print-directory -C formal -j4 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
+
 # JTAG from the fabric (#10): load designs/jtag_i9, then drscan ER1.
 jtag-test:
 	$(MAKE) -C designs/jtag_i9 prog jtag-test
@@ -281,4 +292,4 @@ clean:
 	dune clean
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p clean; done
 
-.PHONY: cdc-timing cdc-sim dvi-x2-sim fb-sim dvi-i9-prog formal formal-rv32 jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean
+.PHONY: cdc-timing cdc-sim dvi-x2-sim fb-sim dvi-i9-prog formal formal-rv32 formal-rv32-smoke jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean

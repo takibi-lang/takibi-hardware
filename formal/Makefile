@@ -57,6 +57,32 @@ rv32p-negative: build/rv32p_rvfi_planted.v
 	  then echo "OK: reg fails on the planted bypass bug"; \
 	  else cat build/rv32p_planted/cores/takibi_rv32/checks/reg_ch0.log; exit 1; fi
 
+# The smoke subset (takibi #1947, in make ci through formal-rv32-smoke):
+# the cheap pc_bwd, causal and unique and the instruction checks, without
+# reg and pc_fwd (minutes each on the pipeline). On the multi-cycle core
+# it leaves out the 8 load/store checks too (75-115 s each, about a third
+# of the subset's solver time); the pipelined core keeps them. The full
+# matrix gates takibi's hardware_publish.sh (takibi #1919).
+SMOKE_CHECKS := pc_bwd_ch0 causal_ch0 unique_ch0
+RV32_SMOKE_INSNS := insn_add_ch0 insn_addi_ch0 insn_and_ch0 insn_andi_ch0 \
+  insn_auipc_ch0 insn_beq_ch0 insn_bge_ch0 insn_bgeu_ch0 insn_blt_ch0 \
+  insn_bltu_ch0 insn_bne_ch0 insn_jal_ch0 insn_jalr_ch0 insn_lui_ch0 \
+  insn_or_ch0 insn_ori_ch0 insn_sll_ch0 insn_slli_ch0 insn_slt_ch0 \
+  insn_slti_ch0 insn_sltiu_ch0 insn_sltu_ch0 insn_sra_ch0 insn_srai_ch0 \
+  insn_srl_ch0 insn_srli_ch0 insn_sub_ch0 insn_xor_ch0 insn_xori_ch0
+
+# Run as make -j4 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
+# (formal-rv32-smoke): the solver slots are split so that both cores'
+# subsets end together, 12 solvers at a time with the defaults.
+SMOKE_JOBS_RV32 ?= 6
+SMOKE_JOBS_RV32P ?= 5
+
+rv32-smoke: build/rv32_rvfi.v
+	JOBS=$(SMOKE_JOBS_RV32) rv32/run.sh build/rv32_rvfi.v build/rv32_smoke $(SMOKE_CHECKS) $(RV32_SMOKE_INSNS)
+
+rv32p-smoke: build/rv32p_rvfi.v
+	JOBS=$(SMOKE_JOBS_RV32P) RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(SMOKE_CHECKS) 'insn_*'
+
 rv32: build/rv32_rvfi.v
 	rv32/run.sh build/rv32_rvfi.v build/rv32
 
@@ -70,7 +96,7 @@ rv32-negative: build/rv32_rvfi_planted.v
 clean:
 	rm -rf build arbiter_*/
 
-.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative
+.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke
 
 # Small RTL-to-generic-Yosys-netlist equivalence and Verilator SVA pilots.
 .PHONY: eqy-uart sva-uart
