@@ -18,6 +18,9 @@ limit=${FMAX_SEED_TIMEOUT:-3600}
 dir=$build/seed$seed
 mkdir -p "$dir"
 rm -f "$dir/result" "$dir/nextpnr.log"
+# The nextpnr arguments without seed and paths, which takibi records
+# with the fmax table (takibi#1692).
+printf '%s\n' "$*" >"$dir/pnr-args"
 ext=config
 [ "$outflag" = --asc ] && ext=asc
 pnr_bounded "$limit" "$dir/nextpnr.log" "$@" --timing-allow-fail --seed "$seed" \
