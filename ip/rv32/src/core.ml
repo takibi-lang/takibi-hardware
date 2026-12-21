@@ -311,6 +311,12 @@ let create
   let planted_sub =
     Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-sub")
   in
+  (* EXPERIMENT=rvfi-planted-hang plants a hang, Read_rs2 never leaving
+     for Execute on LUI: the negative control of the riscv-formal liveness
+     and hang checks (formal/rv32, takibi #1916), which must fail on it. *)
+  let planted_hang =
+    Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-hang")
+  in
   let alu =
     Alu.create
       { Alu.I.a
@@ -1095,7 +1101,12 @@ let create
                   ; sm.set_next (if dual_read then Execute else Read_rs2)
                   ]
               ] )
-          ; Read_rs2, [ rs1_value <-- b; sm.set_next Execute ]
+          ; ( Read_rs2
+            , [ rs1_value <-- b
+              ; (if planted_hang
+                 then when_ (ir.:[6, 0] <>:. 0b0110111) [ sm.set_next Execute ]
+                 else sm.set_next Execute)
+              ] )
           ; ( Execute
             , [ writes_rd
                 <-- (dec.lui |: dec.auipc |: dec.jal |: dec.jalr |: dec.load |: dec.op_imm

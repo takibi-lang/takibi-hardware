@@ -26,6 +26,31 @@ module rvfi_wrapper (
 	(* keep *) wire [31:0] imem_addr;
 	(* keep *) wire        imem_read;
 
+	// Bounded bus latency, only for the liveness and hang checks (takibi
+	// #1916; genchecks.py defines RISCV_FORMAL_FAIRNESS for them alone):
+	// each of the ready/rvalid inputs below is low for at most
+	// FAIR_MAX_WAIT cycles in a row. The other checks keep the fully
+	// unconstrained memory, so this narrows nothing they prove.
+`ifdef RISCV_FORMAL_FAIRNESS
+	localparam FAIR_MAX_WAIT = 2;
+	reg [1:0] mem_ready_wait = 0;
+	reg [1:0] mem_rvalid_wait = 0;
+	reg [1:0] imem_ready_wait = 0;
+	reg [1:0] imem_rvalid_wait = 0;
+	always @(posedge clock) begin
+		mem_ready_wait <= (reset || mem_ready) ? 2'd0 : mem_ready_wait + 2'd1;
+		mem_rvalid_wait <= (reset || mem_rvalid) ? 2'd0 : mem_rvalid_wait + 2'd1;
+		imem_ready_wait <= (reset || imem_ready) ? 2'd0 : imem_ready_wait + 2'd1;
+		imem_rvalid_wait <= (reset || imem_rvalid) ? 2'd0 : imem_rvalid_wait + 2'd1;
+	end
+	always @* begin
+		if (!reset && mem_ready_wait == FAIR_MAX_WAIT) assume (mem_ready);
+		if (!reset && mem_rvalid_wait == FAIR_MAX_WAIT) assume (mem_rvalid);
+		if (!reset && imem_ready_wait == FAIR_MAX_WAIT) assume (imem_ready);
+		if (!reset && imem_rvalid_wait == FAIR_MAX_WAIT) assume (imem_rvalid);
+	end
+`endif
+
 	rv32_rvfi uut (
 		.clock          (clock),
 		.clear          (reset),

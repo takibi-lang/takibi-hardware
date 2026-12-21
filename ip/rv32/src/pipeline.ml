@@ -418,8 +418,15 @@ let create ?(reset_pc = 0) ?rvfi ?(altops = false) ~base scope (i : _ I.t) =
   in
   let c_free = ~:(c_valid.value) |: c_done.value in
   (* (no ~flush here: a flush empties EX and C anyway, below; timing) *)
+  (* EXPERIMENT=rvfi-planted-hang plants a hang, a LUI in EX never
+     advancing: the negative control of the riscv-formal liveness and hang
+     checks on the pipeline (formal/rv32p, takibi #1916). *)
+  let planted_hang =
+    Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-hang")
+  in
   let ex_advance =
     ex_valid.value &: ex_finished &: c_free &: ~:ex_needs_c &: ~:(halted.value)
+    &: (if planted_hang then ex_insn.value.:[6, 0] <>:. 0b0110111 else vdd)
     -- "ex_advance"
   in
   (* ---------------------------------------------------------------- *)

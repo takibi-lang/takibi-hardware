@@ -244,13 +244,15 @@ formal:
 	$(MAKE) --no-print-directory -C formal
 
 # riscv-formal on the RV32I core and on the pipeline, each with its
-# planted-bug control (takibi #1690, #1915; formal/rv32, formal/rv32p).
+# planted-bug controls (takibi #1690, #1915, #1916 liveness/hang;
+# formal/rv32, formal/rv32p).
 # Slow (minutes on many cores), so not in ci.
 formal-rv32:
-	$(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative
+	$(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative rv32-hang-negative rv32p-hang-negative
 
 # The riscv-formal smoke subset in make ci (takibi #1947): both cores'
-# instruction checks plus pc_bwd, causal, unique and the two planted-bug
+# instruction checks plus pc_bwd, causal, unique, liveness, hang (#1916)
+# and the two planted-bug
 # controls, concurrently (formal/Makefile splits 12 solver slots; about 4
 # minutes on the 24-CPU host). The full formal-rv32 matrix gates takibi's
 # hardware_publish.sh (takibi #1919). The Verilog is generated first,

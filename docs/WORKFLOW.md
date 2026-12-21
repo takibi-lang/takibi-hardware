@@ -129,12 +129,21 @@ data with the reference memory.
   functions there (real multiplication does not finish in the solver), so
   the M arithmetic itself stays on the lockstep bench. A planted bug (EX
   does not forward C's result to rs2, EXPERIMENT=rvfi-planted-bypass)
-  must fail reg. Not covered yet: Zicsr, interrupts, the A extension
-  (stock riscv-formal has no checks for it; lockstep bench), liveness
-  (takibi #1916-#1918).
+  must fail reg. Liveness and hang on both cores (takibi #1916): the
+  retire after any non-halting retire comes within 20 cycles (rv32,
+  trigger at 10, check at 30; 50 on the pipeline, whose divisions take
+  32), and the first retire comes by cycle 20 (60 on the pipeline). Only
+  these two checks bound the bus: under RISCV_FORMAL_FAIRNESS the
+  wrappers assume each ready/rvalid input is low at most 2 cycles in a
+  row. A planted hang (a LUI that never leaves Read_rs2, or EX on the
+  pipeline; EXPERIMENT=rvfi-planted-hang) must fail both
+  (rv32-hang-negative, rv32p-hang-negative). Not covered yet: Zicsr,
+  interrupts, the A extension (stock riscv-formal has no checks for it;
+  lockstep bench) (takibi #1917-#1918).
 - `make formal-rv32-smoke` (takibi #1947), in `make ci`: the subset of
   `make formal-rv32` that takes about 4 minutes with 12 solvers at a time.
-  pc_bwd, causal and unique on both cores, the pipelined core's
+  pc_bwd, causal, unique, liveness and hang on both cores (the hang
+  controls stay in the full matrix), the pipelined core's
   instruction checks, the multi-cycle core's instruction checks without
   its 8 slow load/store checks, and both planted-bug controls; reg and
   pc_fwd stay in the full matrix.

@@ -45,6 +45,40 @@ build/rv32p_rvfi.v build/rv32p_rvfi_planted.v: $(RV32_SOURCES)
 	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
 	$(if $(filter build/rv32p_rvfi_planted.v,$@),EXPERIMENT=rvfi-planted-bypass) $(RV32_GEN) pipeline > $@
 
+# Liveness and hang (takibi #1916): checks.cfg lists liveness and hang, so
+# rv32 and rv32p run them, under the wrapper's bounded bus latency
+# (RISCV_FORMAL_FAIRNESS); the smoke runs them too (seconds each). Their
+# negative control plants a hang (EXPERIMENT=rvfi-planted-hang: a LUI never
+# leaves Read_rs2, or never leaves EX on the pipeline) that both must find;
+# finding it writes long traces (about 2 minutes), so it stays out of the
+# smoke and runs in formal-rv32.
+build/rv32_rvfi_hang.v: $(RV32_SOURCES)
+	@mkdir -p build
+	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
+	EXPERIMENT=rvfi-planted-hang $(RV32_GEN) > $@
+
+build/rv32p_rvfi_hang.v: $(RV32_SOURCES)
+	@mkdir -p build
+	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
+	EXPERIMENT=rvfi-planted-hang $(RV32_GEN) pipeline > $@
+
+LIVE_CHECKS := liveness_ch0 hang
+
+define hang_negative
+	@if RVFI_CORE_DIR=$(CURDIR)/$(1) rv32/run.sh build/$(1)_rvfi_hang.v build/$(1)_hang $(LIVE_CHECKS); \
+	  then echo "FAIL: the planted hang passed liveness or hang on $(1)" >&2; exit 1; fi
+	@for c in $(LIVE_CHECKS); do \
+	  grep -q 'Assert failed' build/$(1)_hang/cores/takibi_rv32/checks/$$c.log \
+	  || { cat build/$(1)_hang/cores/takibi_rv32/checks/$$c.log; exit 1; }; done
+	@echo "OK: liveness and hang fail on the planted hang ($(1))"
+endef
+
+rv32-hang-negative: build/rv32_rvfi_hang.v
+	$(call hang_negative,rv32)
+
+rv32p-hang-negative: build/rv32p_rvfi_hang.v
+	$(call hang_negative,rv32p)
+
 # The pipelined core (takibi #1915): the same runner with formal/rv32p's
 # checks.cfg and wrapper; the planted control drops EX's rs2 forwarding.
 rv32p: build/rv32p_rvfi.v
@@ -58,12 +92,12 @@ rv32p-negative: build/rv32p_rvfi_planted.v
 	  else cat build/rv32p_planted/cores/takibi_rv32/checks/reg_ch0.log; exit 1; fi
 
 # The smoke subset (takibi #1947, in make ci through formal-rv32-smoke):
-# the cheap pc_bwd, causal and unique and the instruction checks, without
+# the cheap pc_bwd, causal, unique, liveness and hang and the instruction checks, without
 # reg and pc_fwd (minutes each on the pipeline). On the multi-cycle core
 # it leaves out the 8 load/store checks too (75-115 s each, about a third
 # of the subset's solver time); the pipelined core keeps them. The full
 # matrix gates takibi's hardware_publish.sh (takibi #1919).
-SMOKE_CHECKS := pc_bwd_ch0 causal_ch0 unique_ch0
+SMOKE_CHECKS := pc_bwd_ch0 causal_ch0 unique_ch0 liveness_ch0 hang
 RV32_SMOKE_INSNS := insn_add_ch0 insn_addi_ch0 insn_and_ch0 insn_andi_ch0 \
   insn_auipc_ch0 insn_beq_ch0 insn_bge_ch0 insn_bgeu_ch0 insn_blt_ch0 \
   insn_bltu_ch0 insn_bne_ch0 insn_jal_ch0 insn_jalr_ch0 insn_lui_ch0 \
@@ -96,7 +130,7 @@ rv32-negative: build/rv32_rvfi_planted.v
 clean:
 	rm -rf build arbiter_*/
 
-.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke
+.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke rv32-hang-negative rv32p-hang-negative
 
 # Small RTL-to-generic-Yosys-netlist equivalence and Verilator SVA pilots.
 .PHONY: eqy-uart sva-uart

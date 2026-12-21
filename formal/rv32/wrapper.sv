@@ -4,7 +4,8 @@
 // HardCaml-generated rv32_rvfi (ip/rv32/bin/rvfi_verilog.ml) to an
 // unconstrained memory: every cycle mem_ready, mem_rvalid and mem_rdata
 // are free, so fetched instructions, load data and bus stalls are
-// arbitrary. No interrupts, no snooping (one hart, no Zicsr).
+// arbitrary (bounded only under
+// RISCV_FORMAL_FAIRNESS, see below). No interrupts, no snooping (one hart, no Zicsr).
 module rvfi_wrapper (
 	input clock,
 	input reset,
@@ -19,6 +20,25 @@ module rvfi_wrapper (
 	(* keep *) wire        mem_write;
 	(* keep *) wire [31:0] mem_wdata;
 	(* keep *) wire [ 3:0] mem_wmask;
+
+	// Bounded bus latency, only for the liveness and hang checks (takibi
+	// #1916; genchecks.py defines RISCV_FORMAL_FAIRNESS for them alone):
+	// each of the ready/rvalid inputs below is low for at most
+	// FAIR_MAX_WAIT cycles in a row. The other checks keep the fully
+	// unconstrained memory, so this narrows nothing they prove.
+`ifdef RISCV_FORMAL_FAIRNESS
+	localparam FAIR_MAX_WAIT = 2;
+	reg [1:0] mem_ready_wait = 0;
+	reg [1:0] mem_rvalid_wait = 0;
+	always @(posedge clock) begin
+		mem_ready_wait <= (reset || mem_ready) ? 2'd0 : mem_ready_wait + 2'd1;
+		mem_rvalid_wait <= (reset || mem_rvalid) ? 2'd0 : mem_rvalid_wait + 2'd1;
+	end
+	always @* begin
+		if (!reset && mem_ready_wait == FAIR_MAX_WAIT) assume (mem_ready);
+		if (!reset && mem_rvalid_wait == FAIR_MAX_WAIT) assume (mem_rvalid);
+	end
+`endif
 
 	rv32_rvfi uut (
 		.clock       (clock),
