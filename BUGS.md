@@ -149,6 +149,29 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0072: make ci's riscv-formal smoke had a budget nobody enforced
+
+- Date: 2026-12-21
+- Project: formal (takibi #1984, #1947); make ci formal-rv32-smoke
+- Found at: S0f (timing make ci for takibi #1917); Found-by: test;
+  Catchable at: S0f (make ci)
+- Class: our own checks (process)
+- Symptom: the 5-minute smoke took 160 s at host load 16 and 273-353 s
+  at load about 40 on 24 CPUs; make ci stayed green either way, so the
+  budget held only by luck.
+- Cause: the budget was a comment. The two cores also ran in separate
+  solver pools (6 and 5 slots): the multi-cycle core finished first and
+  its slots stayed idle while five pipeline checks ran on.
+- Fix: scripts/time_budget.sh kills the run at SMOKE_BUDGET_SECS (300)
+  and fails make ci by name, printing the elapsed time otherwise; one
+  pool of SMOKE_JOBS (10) slots for both cores (formal/rv32/pool.sh);
+  optional takibi vCPU lease (TAKIBI_VCPU_LEASE_RUN, 12 slots). The lease
+  covers only QEMU guests: other unleased CPU work on the host can still
+  push the smoke over the bound, which is now a named red make ci.
+- Regression: scripts/selftest.sh (time_budget.sh overrun, report,
+  status); make formal-rv32-smoke SMOKE_BUDGET_SECS=30 fails with
+  "over budget".
+
 ### B-0071: Verilator 5.055 (OSS CAD Suite 2026-12-19) aborts every hardcaml_verilator simulation
 
 - Date: 2026-12-20
