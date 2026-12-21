@@ -149,6 +149,27 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0074: mcycle/minstret ignored writes without S-mode
+
+- Date: 2026-12-21
+- Project: ip/rv32 Core (Zicsr without S) and Pipeline (takibi #1982)
+- Found at: S0f (riscv-formal csrw_mcycle/csrw_minstret, takibi #1917);
+  Found-by: test; Catchable at: S0f (riscv-formal csrw)
+- Class: specification deviation
+- Symptom: csrw mcycle (or minstret, or the high halves) left the counter
+  unchanged on the multi-cycle core with Zicsr but no S and on the
+  pipeline; riscv-formal's csrw_mcycle and csrw_minstret failed.
+- Cause: a deliberate choice (Rv32_model.Machine reads the counters from
+  the core; writes were wired only with S), but the privileged
+  specification makes both counters MRW.
+- Fix: both cores write the counters in every Zicsr configuration; the
+  written value is what the next instruction reads and counting goes on
+  from it (the writing instruction does not count in minstret). The SoC
+  core (S) is unchanged: its generated Verilog is byte-identical.
+- Regression: csrw_mcycle and csrw_minstret in formal/rv32z and
+  formal/rv32p (the rv32p ones in make ci's formal-rv32-smoke); the
+  expect tests "counter writes" in ip/rv32/test (test_zicsr, test_pipeline).
+
 ### B-0073: a fixed 12-vCPU lease could never be granted below 24 CPUs; the sims took every core
 
 - Date: 2026-12-22
