@@ -244,23 +244,23 @@ formal:
 	$(MAKE) --no-print-directory -C formal
 
 # riscv-formal on the RV32I core and on the pipeline, each with its
-# planted-bug controls (takibi #1690, #1915, #1916 liveness/hang;
-# formal/rv32, formal/rv32p).
+# planted-bug controls (takibi #1690, #1915, #1916 liveness/hang, #1917
+# machine CSRs; formal/rv32, formal/rv32p, formal/rv32z).
 # Slow (minutes on many cores), so not in ci.
 formal-rv32:
-	$(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative rv32-hang-negative rv32p-hang-negative
+	$(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative rv32-hang-negative rv32p-hang-negative rv32z rv32z-csr-negative rv32p-csr-negative
 
 # The riscv-formal smoke subset in make ci (takibi #1947): both cores'
-# instruction checks plus pc_bwd, causal, unique, liveness, hang (#1916)
-# and the two planted-bug
+# instruction checks plus pc_bwd, causal, unique, liveness, hang (#1916),
+# the machine CSR checks (#1917, both cores) and the two planted-bug
 # controls, concurrently (formal/Makefile splits 12 solver slots; about 4
 # minutes on the 24-CPU host). The full formal-rv32 matrix gates takibi's
 # hardware_publish.sh (takibi #1919). The Verilog is generated first,
 # serially: two dune builds in one tree abort on its lock.
-RV32_FORMAL_VERILOG := build/rv32_rvfi.v build/rv32_rvfi_planted.v build/rv32p_rvfi.v build/rv32p_rvfi_planted.v
+RV32_FORMAL_VERILOG := build/rv32_rvfi.v build/rv32_rvfi_planted.v build/rv32p_rvfi.v build/rv32p_rvfi_planted.v build/rv32z_rvfi.v
 formal-rv32-smoke:
 	$(MAKE) --no-print-directory -C formal $(RV32_FORMAL_VERILOG)
-	$(MAKE) --no-print-directory -C formal -j4 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
+	$(MAKE) --no-print-directory -C formal -j5 rv32-smoke rv32-negative rv32p-smoke rv32p-negative rv32z-smoke
 
 # JTAG from the fabric (#10): load designs/jtag_i9, then drscan ER1.
 jtag-test:

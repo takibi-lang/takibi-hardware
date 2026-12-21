@@ -192,6 +192,141 @@ module Rvfi = struct
   [@@deriving hardcaml]
 end
 
+(* RVFI CSR fields (takibi #1917): riscv-formal's rvfi_csr_<name>_{rmask,
+   wmask,rdata,wdata} for the machine CSRs its csrw checks cover. Only
+   built when [create] gets [~rvfi_csr]. They describe a retiring Zicsr
+   instruction that does not trap; every other retire reports all masks
+   zero (trap entries, MRET and the counters' own increments are not
+   described, so riscv-formal's csrc_* checks do not apply). [rdata] is the
+   CSR as the instruction reads it, taken from the CSR's state, not from the
+   core's read multiplexer, so a wrong rd is caught; [wdata] is the value the
+   instruction writes before the CSR's own legalisation (WARL fields such as
+   mtvec's low bits or mstatus's fixed MPP), the convention of
+   riscv-formal's NERV core. [wmask] is zero where the core ignores the
+   write: mcycle and minstret without [~s] (see the header). mcycle and
+   minstret are 64 bits wide; a retire at the high half's address (0xb80,
+   0xb82) reports the high 32 mask bits. *)
+module Rvfi_csr = struct
+  type 'a t =
+    { mstatus_rmask : 'a [@bits 32]
+    ; mstatus_wmask : 'a [@bits 32]
+    ; mstatus_rdata : 'a [@bits 32]
+    ; mstatus_wdata : 'a [@bits 32]
+    ; mtvec_rmask : 'a [@bits 32]
+    ; mtvec_wmask : 'a [@bits 32]
+    ; mtvec_rdata : 'a [@bits 32]
+    ; mtvec_wdata : 'a [@bits 32]
+    ; mscratch_rmask : 'a [@bits 32]
+    ; mscratch_wmask : 'a [@bits 32]
+    ; mscratch_rdata : 'a [@bits 32]
+    ; mscratch_wdata : 'a [@bits 32]
+    ; mepc_rmask : 'a [@bits 32]
+    ; mepc_wmask : 'a [@bits 32]
+    ; mepc_rdata : 'a [@bits 32]
+    ; mepc_wdata : 'a [@bits 32]
+    ; mcause_rmask : 'a [@bits 32]
+    ; mcause_wmask : 'a [@bits 32]
+    ; mcause_rdata : 'a [@bits 32]
+    ; mcause_wdata : 'a [@bits 32]
+    ; mcycle_rmask : 'a [@bits 64]
+    ; mcycle_wmask : 'a [@bits 64]
+    ; mcycle_rdata : 'a [@bits 64]
+    ; mcycle_wdata : 'a [@bits 64]
+    ; minstret_rmask : 'a [@bits 64]
+    ; minstret_wmask : 'a [@bits 64]
+    ; minstret_rdata : 'a [@bits 64]
+    ; minstret_wdata : 'a [@bits 64]
+    }
+  [@@deriving hardcaml]
+
+  (* [retire]: a Zicsr instruction retires now without a trap; [insn] is
+     it; [reads]: rd <> 0 or it is CSRRS/CSRRC (it reads the CSR);
+     [writes]: it writes the CSR (CSRRW, or a non-zero rs1/uimm);
+     [wdata]: the value it writes. The CSR states are the values before
+     the instruction. [counters_writable]: the core implements mcycle and
+     minstret writes. *)
+  let create
+    ~retire
+    ~insn
+    ~reads
+    ~writes
+    ~wdata
+    ~mstatus
+    ~mtvec
+    ~mscratch
+    ~mepc
+    ~mcause
+    ~mcycle
+    ~minstret
+    ~counters_writable
+    =
+    let open Signal in
+    let addr = insn.:[31, 20] in
+    let hit a = retire &: (addr ==:. a) in
+    let ones_if c w = repeat c w in
+    let csr32 a v =
+      let h = hit a in
+      ( ones_if (h &: reads) 32
+      , ones_if (h &: writes) 32
+      , mux2 h v (zero 32)
+      , mux2 h wdata (zero 32) )
+    in
+    let csr64 ~lo ~hi v =
+      let hl = hit lo
+      and hh = hit hi in
+      let h = hl |: hh in
+      let half c = ones_if hh 32 @: ones_if hl 32 &: repeat c 64 in
+      let w = if counters_writable then writes else gnd in
+      ( half reads
+      , half w
+      , mux2 h v (zero 64)
+      , mux2 h (mux2 hh (wdata @: v.:[31, 0]) (v.:[63, 32] @: wdata)) (zero 64) )
+    in
+    let mstatus_rmask, mstatus_wmask, mstatus_rdata, mstatus_wdata = csr32 0x300 mstatus in
+    let mtvec_rmask, mtvec_wmask, mtvec_rdata, mtvec_wdata = csr32 0x305 mtvec in
+    let mscratch_rmask, mscratch_wmask, mscratch_rdata, mscratch_wdata =
+      csr32 0x340 mscratch
+    in
+    let mepc_rmask, mepc_wmask, mepc_rdata, mepc_wdata = csr32 0x341 mepc in
+    let mcause_rmask, mcause_wmask, mcause_rdata, mcause_wdata = csr32 0x342 mcause in
+    let mcycle_rmask, mcycle_wmask, mcycle_rdata, mcycle_wdata =
+      csr64 ~lo:0xb00 ~hi:0xb80 mcycle
+    in
+    let minstret_rmask, minstret_wmask, minstret_rdata, minstret_wdata =
+      csr64 ~lo:0xb02 ~hi:0xb82 minstret
+    in
+    { mstatus_rmask
+    ; mstatus_wmask
+    ; mstatus_rdata
+    ; mstatus_wdata
+    ; mtvec_rmask
+    ; mtvec_wmask
+    ; mtvec_rdata
+    ; mtvec_wdata
+    ; mscratch_rmask
+    ; mscratch_wmask
+    ; mscratch_rdata
+    ; mscratch_wdata
+    ; mepc_rmask
+    ; mepc_wmask
+    ; mepc_rdata
+    ; mepc_wdata
+    ; mcause_rmask
+    ; mcause_wmask
+    ; mcause_rdata
+    ; mcause_wdata
+    ; mcycle_rmask
+    ; mcycle_wmask
+    ; mcycle_rdata
+    ; mcycle_wdata
+    ; minstret_rmask
+    ; minstret_wmask
+    ; minstret_rdata
+    ; minstret_wdata
+    }
+  ;;
+end
+
 module Tlb_entry = struct
   type t =
     { valid : Always.Variable.t
@@ -238,6 +373,7 @@ let create
   ?(hartid = 0)
   ?(reset_pc = 0)
   ?rvfi
+  ?rvfi_csr
   ~(base : Rv32_model.Isa.base) scope (i : _ I.t) =
   let zicsr = zicsr || s in
   let reg_bits = Int.ceil_log2 (Rv32_model.Isa.num_regs base) in
@@ -622,8 +758,21 @@ let create
   let%hw csr_old =
     List.map csrs ~f:(fun (addr, v) -> repeat (csr_hit addr) 32 &: v) |> reduce ~f:( |: )
   in
+  (* EXPERIMENT=rvfi-planted-csr plants two Zicsr bugs, CSRRC setting
+     the bits as CSRRS does and a write to a read-only CSR not trapping:
+     the negative control of the riscv-formal csrw and csr_ill checks
+     (formal/rv32z, takibi #1917), which must fail on them. *)
+  let planted_csr =
+    Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-csr")
+  in
   let%hw csr_new =
-    mux funct3.:[1, 0] [ csr_old; csr_src; csr_old |: csr_src; csr_old &: ~:csr_src ]
+    mux
+      funct3.:[1, 0]
+      [ csr_old
+      ; csr_src
+      ; csr_old |: csr_src
+      ; (if planted_csr then csr_old |: csr_src else csr_old &: ~:csr_src)
+      ]
   in
   (* Access below the CSR's privilege, counters not enabled below M, satp
      with TVM and stimecmp without STCE/TM in S. *)
@@ -645,7 +794,10 @@ let create
           &: ~:(stce &: mcounteren.value.:(1))))
   in
   let%hw csr_illegal =
-    dec.csr &: (~:csr_exists |: csr_denied |: (csr_writes &: csr_read_only))
+    dec.csr
+    &: (~:csr_exists
+        |: csr_denied
+        |: if planted_csr then gnd else csr_writes &: csr_read_only)
   in
   (* MRET below M, SRET in U (or S with TSR), SFENCE.VMA in U (or S with
      TVM), WFI in U (or S with TW). *)
@@ -1392,6 +1544,24 @@ let create
       ; mem_rdata = i.mem_rdata
       ; mem_wdata = store_data
       });
+  Option.iter rvfi_csr ~f:(fun sink ->
+    if not zicsr then raise_s [%message "rvfi_csr needs ~zicsr"];
+    Rvfi_csr.create
+      ~retire:(retire.value &: dec.csr &: ~:(retire_trap.value))
+      ~insn:ir
+      ~reads:(rd <>:. 0 |: funct3.:(1))
+      ~writes:csr_writes
+      ~wdata:csr_new
+      ~mstatus:mstatus_value
+      ~mtvec:mtvec.value
+      ~mscratch:mscratch.value
+      ~mepc:mepc.value
+      ~mcause:mcause.value
+      ~mcycle:mcycle.value
+      ~minstret:minstret.value
+      ~counters_writable:s
+    |> Rvfi_csr.Of_signal.apply_names ~prefix:"rvfi_csr_" ~naming_op:( -- )
+    |> sink);
   { O.mem_addr
   ; mem_read = mem_read.value
   ; mem_write = mem_write.value
@@ -1435,6 +1605,7 @@ let hierarchical
   ?hartid
   ?reset_pc
   ?rvfi
+  ?rvfi_csr
   ~base
   scope
   =
@@ -1455,5 +1626,6 @@ let hierarchical
        ?hartid
        ?reset_pc
        ?rvfi
+       ?rvfi_csr
        ~base)
 ;;

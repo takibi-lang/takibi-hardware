@@ -137,16 +137,32 @@ data with the reference memory.
   wrappers assume each ready/rvalid input is low at most 2 cycles in a
   row. A planted hang (a LUI that never leaves Read_rs2, or EX on the
   pipeline; EXPERIMENT=rvfi-planted-hang) must fail both
-  (rv32-hang-negative, rv32p-hang-negative). Not covered yet: Zicsr,
-  interrupts, the A extension (stock riscv-formal has no checks for it;
-  lockstep bench) (takibi #1917-#1918).
+  (rv32-hang-negative, rv32p-hang-negative). Machine CSRs (takibi
+  #1917): csrw for mstatus, mtvec, mscratch, mepc and mcause (rd gets the
+  old value, the write is what CSRRW/S/C say, no trap, pc + 4) and
+  csr_ill for fff, sstatus, satp (no such CSR) and writes to cycle and
+  mvendorid (read-only) at depth 20, on the pipeline and on the
+  multi-cycle core with Zicsr (`rvfi_verilog.exe zicsr`, formal/rv32z).
+  The RVFI CSR fields (`Core.Rvfi_csr`) report the written value before
+  WARL legalisation, as riscv-formal's NERV does, and only for CSR
+  instructions. mcycle and minstret are left out: without S both cores
+  ignore writes to them, which csrw rejects. A synchronous trap already
+  retires as riscv-formal expects (the faulting instruction with trap = 1
+  and pc_wdata at the handler); interrupts are tied off, so the
+  interrupt-entry retire is not checked. Planted CSRRC-sets and
+  read-only-write-does-not-trap bugs (EXPERIMENT=rvfi-planted-csr) must
+  fail every csrw check and csr_ill_c00, csr_ill_f11
+  (rv32z-csr-negative, rv32p-csr-negative). Not covered yet: the csrc_*
+  checks, interrupts, the A extension (stock riscv-formal has no checks
+  for it; lockstep bench) (takibi #1918).
 - `make formal-rv32-smoke` (takibi #1947), in `make ci`: the subset of
-  `make formal-rv32` that takes about 4 minutes with 12 solvers at a time.
+  `make formal-rv32` that takes about 4 minutes with 14 solvers at a time.
   pc_bwd, causal, unique, liveness and hang on both cores (the hang
   controls stay in the full matrix), the pipelined core's
   instruction checks, the multi-cycle core's instruction checks without
-  its 8 slow load/store checks, and both planted-bug controls; reg and
-  pc_fwd stay in the full matrix.
+  its 8 slow load/store checks, the machine CSR checks on both cores
+  (#1917), and both planted-bug controls; reg and pc_fwd and the hang and
+  CSR controls stay in the full matrix.
 - `make -C formal sva-uart` checks the transmitter's idle level and frame
   timing in Verilator. It checks start and stop bits, the busy interval,
   and return to idle. Suppressing the start bit must fail the frame

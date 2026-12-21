@@ -9,11 +9,17 @@
                              configuration: M, A, Zifencei, machine Zicsr)
                              with separate instruction and data ports,
                              M results in riscv-formal's ALTOPS form
-                             (see pipeline.ml)
+                             (see pipeline.ml), and the RVFI CSR
+                             fields (takibi #1917)
+   rvfi_verilog.exe zicsr    the multi-cycle core with machine Zicsr and
+                             the RVFI CSR fields, for the csrw and
+                             csr_ill checks (formal/rv32z, takibi #1917)
 
    EXPERIMENT=rvfi-planted-sub plants a bug in the multi-cycle core (SUB
    computes ADD, see core.ml); EXPERIMENT=rvfi-planted-bypass plants one in
-   the pipeline (EX does not forward C's result to rs2, see pipeline.ml).
+   the pipeline (EX does not forward C's result to rs2, see pipeline.ml);
+   EXPERIMENT=rvfi-planted-hang plants a hang and EXPERIMENT=rvfi-planted-csr
+   two Zicsr bugs in either core.
    They are the negative controls that the checks must fail.
 
    HardCaml memories have no initial value, so, as ip/mcu/gen/rtl_init.ml
@@ -27,6 +33,16 @@ module Pipeline_o = struct
   type 'a t =
     { pipeline : 'a Rv32.Pipeline.O.t
     ; rvfi : 'a Rv32.Core.Rvfi.t [@rtlprefix "rvfi_"]
+    ; csr : 'a Rv32.Core.Rvfi_csr.t [@rtlprefix "rvfi_csr_"]
+    }
+  [@@deriving hardcaml]
+end
+
+module Zicsr_o = struct
+  type 'a t =
+    { core : 'a Rv32.Core.O.t [@rtlprefix "core_"]
+    ; rvfi : 'a Rv32.Core.Rvfi.t [@rtlprefix "rvfi_"]
+    ; csr : 'a Rv32.Core.Rvfi_csr.t [@rtlprefix "rvfi_csr_"]
     }
   [@@deriving hardcaml]
 end
@@ -55,19 +71,40 @@ let multi_cycle scope =
   in
   C.create_exn ~name:"rv32_rvfi" create, 1
 
+let multi_cycle_zicsr scope =
+  let module C = Circuit.With_interface (Rv32.Core.I) (Zicsr_o) in
+  let create (i : _ Rv32.Core.I.t) =
+    let rvfi = ref None
+    and csr = ref None in
+    let core =
+      Rv32.Core.create
+        ~barrel_shift:true
+        ~zicsr:true
+        ~rvfi:(fun r -> rvfi := Some r)
+        ~rvfi_csr:(fun r -> csr := Some r)
+        ~base:Rv32i
+        scope
+        i
+    in
+    { Zicsr_o.core; rvfi = Option.value_exn !rvfi; csr = Option.value_exn !csr }
+  in
+  C.create_exn ~name:"rv32_rvfi" create, 1
+
 let pipeline scope =
   let module C = Circuit.With_interface (Rv32.Pipeline.I) (Pipeline_o) in
   let create (i : _ Rv32.Pipeline.I.t) =
-    let rvfi = ref None in
+    let rvfi = ref None
+    and csr = ref None in
     let pipeline =
       Rv32.Pipeline.create
         ~rvfi:(fun r -> rvfi := Some r)
+        ~rvfi_csr:(fun r -> csr := Some r)
         ~altops:true
         ~base:Rv32i
         scope
         i
     in
-    { Pipeline_o.pipeline; rvfi = Option.value_exn !rvfi }
+    { Pipeline_o.pipeline; rvfi = Option.value_exn !rvfi; csr = Option.value_exn !csr }
   in
   C.create_exn ~name:"rv32_rvfi" create, 2
 
@@ -77,7 +114,8 @@ let () =
     match Sys.get_argv () with
     | [| _ |] -> multi_cycle scope
     | [| _; "pipeline" |] -> pipeline scope
-    | _ -> failwith "usage: rvfi_verilog.exe [pipeline]"
+    | [| _; "zicsr" |] -> multi_cycle_zicsr scope
+    | _ -> failwith "usage: rvfi_verilog.exe [pipeline | zicsr]"
   in
   let buffer = Buffer.create 65536 in
   Rtl.output ~output_mode:(To_buffer buffer) Verilog circuit;

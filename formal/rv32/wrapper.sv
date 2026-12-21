@@ -5,7 +5,9 @@
 // unconstrained memory: every cycle mem_ready, mem_rvalid and mem_rdata
 // are free, so fetched instructions, load data and bus stalls are
 // arbitrary (bounded only under
-// RISCV_FORMAL_FAIRNESS, see below). No interrupts, no snooping (one hart, no Zicsr).
+// RISCV_FORMAL_FAIRNESS, see below). No interrupts, no snooping (one hart).
+// formal/rv32z uses this wrapper too, on the core with Zicsr (takibi
+// #1917): it connects the RVFI CSR fields its checks.cfg lists.
 module rvfi_wrapper (
 	input clock,
 	input reset,
@@ -78,6 +80,49 @@ module rvfi_wrapper (
 		.rvfi_mem_rmask (rvfi_mem_rmask),
 		.rvfi_mem_wmask (rvfi_mem_wmask),
 		.rvfi_mem_rdata (rvfi_mem_rdata),
+		// the RVFI CSR fields (takibi #1917), for the CSRs checks.cfg lists
+`ifdef RISCV_FORMAL_CSR_MSTATUS
+		.rvfi_csr_mstatus_rmask  (rvfi_csr_mstatus_rmask),
+		.rvfi_csr_mstatus_wmask  (rvfi_csr_mstatus_wmask),
+		.rvfi_csr_mstatus_rdata  (rvfi_csr_mstatus_rdata),
+		.rvfi_csr_mstatus_wdata  (rvfi_csr_mstatus_wdata),
+`endif
+`ifdef RISCV_FORMAL_CSR_MTVEC
+		.rvfi_csr_mtvec_rmask    (rvfi_csr_mtvec_rmask),
+		.rvfi_csr_mtvec_wmask    (rvfi_csr_mtvec_wmask),
+		.rvfi_csr_mtvec_rdata    (rvfi_csr_mtvec_rdata),
+		.rvfi_csr_mtvec_wdata    (rvfi_csr_mtvec_wdata),
+`endif
+`ifdef RISCV_FORMAL_CSR_MSCRATCH
+		.rvfi_csr_mscratch_rmask (rvfi_csr_mscratch_rmask),
+		.rvfi_csr_mscratch_wmask (rvfi_csr_mscratch_wmask),
+		.rvfi_csr_mscratch_rdata (rvfi_csr_mscratch_rdata),
+		.rvfi_csr_mscratch_wdata (rvfi_csr_mscratch_wdata),
+`endif
+`ifdef RISCV_FORMAL_CSR_MEPC
+		.rvfi_csr_mepc_rmask     (rvfi_csr_mepc_rmask),
+		.rvfi_csr_mepc_wmask     (rvfi_csr_mepc_wmask),
+		.rvfi_csr_mepc_rdata     (rvfi_csr_mepc_rdata),
+		.rvfi_csr_mepc_wdata     (rvfi_csr_mepc_wdata),
+`endif
+`ifdef RISCV_FORMAL_CSR_MCAUSE
+		.rvfi_csr_mcause_rmask   (rvfi_csr_mcause_rmask),
+		.rvfi_csr_mcause_wmask   (rvfi_csr_mcause_wmask),
+		.rvfi_csr_mcause_rdata   (rvfi_csr_mcause_rdata),
+		.rvfi_csr_mcause_wdata   (rvfi_csr_mcause_wdata),
+`endif
+`ifdef RISCV_FORMAL_CSR_MCYCLE
+		.rvfi_csr_mcycle_rmask   (rvfi_csr_mcycle_rmask),
+		.rvfi_csr_mcycle_wmask   (rvfi_csr_mcycle_wmask),
+		.rvfi_csr_mcycle_rdata   (rvfi_csr_mcycle_rdata),
+		.rvfi_csr_mcycle_wdata   (rvfi_csr_mcycle_wdata),
+`endif
+`ifdef RISCV_FORMAL_CSR_MINSTRET
+		.rvfi_csr_minstret_rmask (rvfi_csr_minstret_rmask),
+		.rvfi_csr_minstret_wmask (rvfi_csr_minstret_wmask),
+		.rvfi_csr_minstret_rdata (rvfi_csr_minstret_rdata),
+		.rvfi_csr_minstret_wdata (rvfi_csr_minstret_wdata),
+`endif
 		.rvfi_mem_wdata (rvfi_mem_wdata)
 	);
 endmodule

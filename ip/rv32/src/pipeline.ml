@@ -56,7 +56,7 @@ module O = struct
   [@@deriving hardcaml]
 end
 
-let create ?(reset_pc = 0) ?rvfi ?(altops = false) ~base scope (i : _ I.t) =
+let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ I.t) =
   let ( -- ) = Scope.naming scope in
   let reg_bits = Int.ceil_log2 (Rv32_model.Isa.num_regs base) in
   let spec = Reg_spec.create ~clock:i.clock ~clear:i.clear () in
@@ -236,11 +236,25 @@ let create ?(reset_pc = 0) ?rvfi ?(altops = false) ~base scope (i : _ I.t) =
   in
   let csr_src = c_src.value in
   let csr_writes = (c_funct3.:[1, 0] ==:. 1) |: (c_insn.value.:[19, 15] <>:. 0) in
+  (* EXPERIMENT=rvfi-planted-csr plants Core's two Zicsr bugs (CSRRC
+     sets, a read-only CSR write does not trap): the negative control of
+     the csrw and csr_ill checks on the pipeline (takibi #1917). *)
+  let planted_csr =
+    Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-csr")
+  in
   let csr_new =
-    mux c_funct3.:[1, 0] [ csr_old; csr_src; csr_old |: csr_src; csr_old &: ~:csr_src ]
+    mux
+      c_funct3.:[1, 0]
+      [ csr_old
+      ; csr_src
+      ; csr_old |: csr_src
+      ; (if planted_csr then csr_old |: csr_src else csr_old &: ~:csr_src)
+      ]
   in
   let csr_illegal =
-    cd.csr &: (~:csr_exists |: (csr_writes &: (csr_addr.:[11, 10] ==:. 3)))
+    cd.csr
+    &: (~:csr_exists
+        |: if planted_csr then gnd else csr_writes &: (csr_addr.:[11, 10] ==:. 3))
   in
   let sc_ok = reservation_valid.value &: (reservation_addr.value ==: c_addr.value) in
   let amo_new =
@@ -830,10 +844,31 @@ let create ?(reset_pc = 0) ?rvfi ?(altops = false) ~base scope (i : _ I.t) =
       }
     |> Core.Rvfi.Of_signal.apply_names ~prefix:"rvfi_" ~naming_op:( -- )
     |> sink);
+  (* RVFI CSR fields (takibi #1917), as Core's: a CSR instruction retires
+     in C with c_done, without retire_trap. *)
+  Option.iter rvfi_csr ~f:(fun sink ->
+    Core.Rvfi_csr.create
+      ~retire:(retire.value &: cd.csr &: ~:(retire_trap.value))
+      ~insn:c_insn.value
+      ~reads:(c_rd <>:. 0 |: c_funct3.:(1))
+      ~writes:csr_writes
+      ~wdata:csr_new
+      ~mstatus:
+        (uresize (mstatus_mpie.value @: zero 3 @: mstatus_mie.value @: zero 3) 32
+         |: of_int ~width:32 0x1800)
+      ~mtvec:mtvec.value
+      ~mscratch:mscratch.value
+      ~mepc:mepc.value
+      ~mcause:mcause.value
+      ~mcycle:mcycle.value
+      ~minstret:minstret.value
+      ~counters_writable:false
+    |> Core.Rvfi_csr.Of_signal.apply_names ~prefix:"rvfi_csr_" ~naming_op:( -- )
+    |> sink);
   { O.core; imem_addr = fetch_pc; imem_read = request }
 ;;
 
-let hierarchical ?reset_pc ?rvfi ?altops ~base scope =
+let hierarchical ?reset_pc ?rvfi ?rvfi_csr ?altops ~base scope =
   let module H = Hierarchy.In_scope (I) (O) in
-  H.hierarchical ~scope ~name:"rv32_pipeline" (create ?reset_pc ?rvfi ?altops ~base)
+  H.hierarchical ~scope ~name:"rv32_pipeline" (create ?reset_pc ?rvfi ?rvfi_csr ?altops ~base)
 ;;

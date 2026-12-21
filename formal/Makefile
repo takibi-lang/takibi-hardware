@@ -64,6 +64,47 @@ build/rv32p_rvfi_hang.v: $(RV32_SOURCES)
 
 LIVE_CHECKS := liveness_ch0 hang
 
+# Machine CSR checks (takibi #1917): csrw for mstatus, mtvec, mscratch,
+# mepc, mcause and csr_ill for five accesses that must trap. The pipeline
+# lists them in formal/rv32p/checks.cfg; the multi-cycle core runs them on
+# its Zicsr configuration (rvfi_verilog.exe zicsr, formal/rv32z), since
+# formal/rv32 checks the core without Zicsr. Both are in the smoke (about
+# 20 s and 5 s). Their negative control plants two Zicsr bugs
+# (EXPERIMENT=rvfi-planted-csr: CSRRC sets, a read-only CSR write does not
+# trap) that every csrw check and csr_ill_c00, csr_ill_f11 must find; on
+# the multi-cycle core that takes about 4 minutes, so the controls run in
+# formal-rv32.
+build/rv32z_rvfi.v build/rv32z_rvfi_csr.v: $(RV32_SOURCES)
+	@mkdir -p build
+	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
+	$(if $(filter build/rv32z_rvfi_csr.v,$@),EXPERIMENT=rvfi-planted-csr) $(RV32_GEN) zicsr > $@
+
+build/rv32p_rvfi_csr.v: $(RV32_SOURCES)
+	@mkdir -p build
+	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
+	EXPERIMENT=rvfi-planted-csr $(RV32_GEN) pipeline > $@
+
+CSR_RED_CHECKS := csrw_mstatus_ch0 csrw_mtvec_ch0 csrw_mscratch_ch0 csrw_mepc_ch0 \
+  csrw_mcause_ch0 csr_ill_c00_ch0 csr_ill_f11_ch0
+
+define csr_negative
+	@if RVFI_CORE_DIR=$(CURDIR)/$(1) rv32/run.sh build/$(1)_rvfi_csr.v build/$(1)_csr $(CSR_RED_CHECKS); \
+	  then echo "FAIL: the planted CSR bugs passed csrw or csr_ill on $(1)" >&2; exit 1; fi
+	@for c in $(CSR_RED_CHECKS); do \
+	  grep -q 'Assert failed' build/$(1)_csr/cores/takibi_rv32/checks/$$c.log \
+	  || { cat build/$(1)_csr/cores/takibi_rv32/checks/$$c.log; exit 1; }; done
+	@echo "OK: csrw and csr_ill fail on the planted CSR bugs ($(1))"
+endef
+
+rv32z: build/rv32z_rvfi.v
+	RVFI_CORE_DIR=$(CURDIR)/rv32z rv32/run.sh build/rv32z_rvfi.v build/rv32z
+
+rv32z-csr-negative: build/rv32z_rvfi_csr.v
+	$(call csr_negative,rv32z)
+
+rv32p-csr-negative: build/rv32p_rvfi_csr.v
+	$(call csr_negative,rv32p)
+
 define hang_negative
 	@if RVFI_CORE_DIR=$(CURDIR)/$(1) rv32/run.sh build/$(1)_rvfi_hang.v build/$(1)_hang $(LIVE_CHECKS); \
 	  then echo "FAIL: the planted hang passed liveness or hang on $(1)" >&2; exit 1; fi
@@ -98,6 +139,7 @@ rv32p-negative: build/rv32p_rvfi_planted.v
 # of the subset's solver time); the pipelined core keeps them. The full
 # matrix gates takibi's hardware_publish.sh (takibi #1919).
 SMOKE_CHECKS := pc_bwd_ch0 causal_ch0 unique_ch0 liveness_ch0 hang
+# rv32p's checks.cfg also has the CSR checks (takibi #1917); rv32 has none
 RV32_SMOKE_INSNS := insn_add_ch0 insn_addi_ch0 insn_and_ch0 insn_andi_ch0 \
   insn_auipc_ch0 insn_beq_ch0 insn_bge_ch0 insn_bgeu_ch0 insn_blt_ch0 \
   insn_bltu_ch0 insn_bne_ch0 insn_jal_ch0 insn_jalr_ch0 insn_lui_ch0 \
@@ -105,17 +147,22 @@ RV32_SMOKE_INSNS := insn_add_ch0 insn_addi_ch0 insn_and_ch0 insn_andi_ch0 \
   insn_slti_ch0 insn_sltiu_ch0 insn_sltu_ch0 insn_sra_ch0 insn_srai_ch0 \
   insn_srl_ch0 insn_srli_ch0 insn_sub_ch0 insn_xor_ch0 insn_xori_ch0
 
-# Run as make -j4 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
-# (formal-rv32-smoke): the solver slots are split so that both cores'
-# subsets end together, 12 solvers at a time with the defaults.
+# Run as make -j5 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
+# rv32z-smoke (formal-rv32-smoke): the solver slots are split so that both
+# cores' subsets end together, 12 solvers at a time with the defaults
+# (rv32z-smoke's 10 checks take about 20 s on 2 more).
 SMOKE_JOBS_RV32 ?= 6
 SMOKE_JOBS_RV32P ?= 5
+SMOKE_JOBS_RV32Z ?= 2
 
 rv32-smoke: build/rv32_rvfi.v
 	JOBS=$(SMOKE_JOBS_RV32) rv32/run.sh build/rv32_rvfi.v build/rv32_smoke $(SMOKE_CHECKS) $(RV32_SMOKE_INSNS)
 
 rv32p-smoke: build/rv32p_rvfi.v
-	JOBS=$(SMOKE_JOBS_RV32P) RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(SMOKE_CHECKS) 'insn_*'
+	JOBS=$(SMOKE_JOBS_RV32P) RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(SMOKE_CHECKS) 'insn_*' 'csr*'
+
+rv32z-smoke: build/rv32z_rvfi.v
+	JOBS=$(SMOKE_JOBS_RV32Z) RVFI_CORE_DIR=$(CURDIR)/rv32z rv32/run.sh build/rv32z_rvfi.v build/rv32z_smoke
 
 rv32: build/rv32_rvfi.v
 	rv32/run.sh build/rv32_rvfi.v build/rv32
@@ -130,7 +177,7 @@ rv32-negative: build/rv32_rvfi_planted.v
 clean:
 	rm -rf build arbiter_*/
 
-.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke rv32-hang-negative rv32p-hang-negative
+.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke rv32-hang-negative rv32p-hang-negative rv32z rv32z-smoke rv32z-csr-negative rv32p-csr-negative
 
 # Small RTL-to-generic-Yosys-netlist equivalence and Verilator SVA pilots.
 .PHONY: eqy-uart sva-uart
