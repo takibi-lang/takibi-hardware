@@ -432,6 +432,11 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   in
   let c_free = ~:(c_valid.value) |: c_done.value in
   (* (no ~flush here: a flush empties EX and C anyway, below; timing) *)
+  (* EXPERIMENT=rvfi-planted-intr plants Core's interrupt bug (an
+     interrupt entry leaves mstatus.MIE set; takibi #1983). *)
+  let planted_intr =
+    Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-intr")
+  in
   (* EXPERIMENT=rvfi-planted-hang plants a hang, a LUI in EX never
      advancing: the negative control of the riscv-formal liveness and hang
      checks on the pipeline (formal/rv32p, takibi #1916). *)
@@ -524,7 +529,7 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
                    ; mcause <-- (cause.:(31) @: zero 27 @: cause.:[3, 0])
                    ; mtval <-- tval
                    ; mstatus_mpie <-- mstatus_mie.value
-                   ; mstatus_mie <-- gnd
+                   ; mstatus_mie <-- (if planted_intr then irq &: mstatus_mie.value else gnd)
                    ; reservation_valid <-- gnd
                    ; flush <-- vdd
                    ; flush_target <-- mtvec.value
@@ -810,28 +815,33 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   (* RVFI (takibi #1915), as Core's: built only with [~rvfi], so the
      ports and the synthesised logic are unchanged without it (c_rs1 and
      halting then have no reader and are removed). An interrupt entry
-     replaces the instruction in C: it retires with insn = 0 and trap. *)
+     replaces the instruction in C; as in Core it reports no record, and
+     the handler's first retire has intr = 1 (takibi #1983). *)
   Option.iter rvfi ~f:(fun sink ->
-    let valid = retire.value |: halting.value in
+    let valid = (retire.value &: ~:(retire_irq.value)) |: halting.value in
     let rvfi_order = r "rvfi_order" 64 in
-    Always.(compile [ when_ valid [ rvfi_order <-- rvfi_order.value +:. 1 ] ]);
+    let rvfi_intr = r "rvfi_intr" 1 in
+    Always.(
+      compile
+        [ when_ valid [ rvfi_order <-- rvfi_order.value +:. 1 ]
+        ; if_ retire_irq.value [ rvfi_intr <-- vdd ] [ when_ valid [ rvfi_intr <-- gnd ] ]
+        ]);
     let rf_addr x = uresize x 5 in
     let insn = c_insn.value in
-    let not_irq = ~:(retire_irq.value) in
     let reads = retire.value &: ~:(retire_trap.value) &: (cd.load |: cd.lr |: cd.amo) in
     let writes = retire.value &: retire_mem_we.value &: ~:(retire_trap.value) in
     { Core.Rvfi.valid
       ; order = rvfi_order.value
-      ; insn = mux2 not_irq insn (zero 32)
+      ; insn
       ; trap = halting.value |: retire_trap.value
       ; halt = halting.value
-      ; intr = gnd
+      ; intr = rvfi_intr.value
       ; mode = of_int ~width:2 3
       ; ixl = of_int ~width:2 1
-      ; rs1_addr = mux2 not_irq (rf_addr (rs1_of insn)) (zero 5)
-      ; rs2_addr = mux2 not_irq (rf_addr (rs2_of insn)) (zero 5)
-      ; rs1_rdata = mux2 not_irq c_rs1.value (zero 32)
-      ; rs2_rdata = mux2 not_irq c_store.value (zero 32)
+      ; rs1_addr = rf_addr (rs1_of insn)
+      ; rs2_addr = rf_addr (rs2_of insn)
+      ; rs1_rdata = c_rs1.value
+      ; rs2_rdata = c_store.value
       ; rd_addr = mux2 rf_we.value (rf_addr c_rd) (zero 5)
       ; rd_wdata = mux2 rf_we.value rf_wdata.value (zero 32)
       ; pc_rdata = c_pc.value

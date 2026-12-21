@@ -4,8 +4,8 @@
 // It connects the HardCaml-generated rv32_rvfi (ip/rv32/bin/rvfi_verilog.ml
 // pipeline) to two unconstrained memory ports: every cycle the ready,
 // rvalid and read data of the instruction and of the data port are free,
-// so fetched instructions, load data and stalls are arbitrary. No
-// interrupts.
+// so fetched instructions, load data and stalls are arbitrary. The
+// interrupt lines (irq) are free every cycle too (takibi #1983).
 module rvfi_wrapper (
 	input clock,
 	input reset,
@@ -17,6 +17,7 @@ module rvfi_wrapper (
 	(* keep *) `rvformal_rand_reg        imem_ready;
 	(* keep *) `rvformal_rand_reg        imem_rvalid;
 	(* keep *) `rvformal_rand_reg [31:0] imem_rdata;
+	(* keep *) `rvformal_rand_reg [ 2:0] irq;
 
 	(* keep *) wire [31:0] mem_addr;
 	(* keep *) wire        mem_read;
@@ -60,7 +61,7 @@ module rvfi_wrapper (
 		.imem_rdata     (imem_rdata),
 		.imem_ready     (imem_ready),
 		.imem_rvalid    (imem_rvalid),
-		.irq            (3'b0),
+		.irq            (irq),
 		.core_mem_addr  (mem_addr),
 		.core_mem_read  (mem_read),
 		.core_mem_write (mem_write),

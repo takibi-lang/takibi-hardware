@@ -5,7 +5,9 @@
 // unconstrained memory: every cycle mem_ready, mem_rvalid and mem_rdata
 // are free, so fetched instructions, load data and bus stalls are
 // arbitrary (bounded only under
-// RISCV_FORMAL_FAIRNESS, see below). No interrupts, no snooping (one hart).
+// RISCV_FORMAL_FAIRNESS, see below). The interrupt lines (irq) are free
+// every cycle too (takibi #1983; the core without Zicsr ignores them). No
+// snooping (one hart).
 // formal/rv32z uses this wrapper too, on the core with Zicsr (takibi
 // #1917): it connects the RVFI CSR fields its checks.cfg lists.
 module rvfi_wrapper (
@@ -16,6 +18,7 @@ module rvfi_wrapper (
 	(* keep *) `rvformal_rand_reg        mem_ready;
 	(* keep *) `rvformal_rand_reg        mem_rvalid;
 	(* keep *) `rvformal_rand_reg [31:0] mem_rdata;
+	(* keep *) `rvformal_rand_reg [ 2:0] irq;
 
 	(* keep *) wire [31:0] mem_addr;
 	(* keep *) wire        mem_read;
@@ -48,7 +51,7 @@ module rvfi_wrapper (
 		.mem_rdata   (mem_rdata),
 		.mem_ready   (mem_ready),
 		.mem_rvalid  (mem_rvalid),
-		.irq         (3'b0),
+		.irq         (irq),
 		.seip        (1'b0),
 		.ssip_set    (1'b0),
 		.mtime       (64'b0),

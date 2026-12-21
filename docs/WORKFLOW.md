@@ -148,12 +148,21 @@ data with the reference memory.
   instructions. mcycle and minstret are left out: without S both cores
   ignore writes to them, which csrw rejects (follow-up: takibi #1982). A synchronous trap already
   retires as riscv-formal expects (the faulting instruction with trap = 1
-  and pc_wdata at the handler); interrupts are tied off, so the
-  interrupt-entry retire is not checked (takibi #1983). Planted CSRRC-sets and
+  and pc_wdata at the handler). Interrupts (takibi #1983): the wrappers
+  leave irq free; an interrupt entry is no RVFI record, and the handler's
+  first retire has intr = 1 (riscv-formal's convention, which exempts it
+  from pc_fwd and its predecessor from pc_bwd). cover must reach such a
+  retire on both cores; formal/rv32z also runs liveness, hang, pc_fwd and
+  pc_bwd past the three CSR writes that enable an interrupt. A planted
+  interrupt entry that leaves mstatus.MIE set (EXPERIMENT=rvfi-planted-intr)
+  must fail liveness (rv32z-intr-negative, rv32p-intr-negative): with the
+  earlier encoding (the entry as an insn = 0 trap record) it passed, and
+  cover failed. Planted CSRRC-sets and
   read-only-write-does-not-trap bugs (EXPERIMENT=rvfi-planted-csr) must
   fail every csrw check and csr_ill_c00, csr_ill_f11
   (rv32z-csr-negative, rv32p-csr-negative). Not covered yet: the csrc_*
-  checks, interrupts, the A extension (stock riscv-formal has no checks
+  checks, the interrupt vector and mepc/mcause on entry (riscv-formal
+  has no spec for them; lockstep bench), the A extension (stock riscv-formal has no checks
   for it; lockstep bench) (takibi #1918).
 - `make formal-rv32-smoke` (takibi #1947), in `make ci`: the subset of
   `make formal-rv32` that takes about 4 minutes with 12 solvers at a time.
@@ -161,8 +170,9 @@ data with the reference memory.
   controls stay in the full matrix), the pipelined core's
   instruction checks, the multi-cycle core's instruction checks without
   its 8 slow load/store checks, the pipeline's machine CSR checks
-  (#1917; rv32z's in the full matrix), and both planted-bug controls; reg and pc_fwd and the hang and
-  CSR controls stay in the full matrix.
+  (#1917; rv32z's in the full matrix), the pipeline's interrupt cover
+  (#1983), and both planted-bug controls; reg and pc_fwd and the hang,
+  CSR and interrupt controls stay in the full matrix.
 - `make -C formal sva-uart` checks the transmitter's idle level and frame
   timing in Verilator. It checks start and stop bits, the busy interval,
   and return to idle. Suppressing the start bit must fail the frame

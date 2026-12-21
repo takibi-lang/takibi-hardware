@@ -97,6 +97,39 @@ define csr_negative
 	@echo "OK: csrw and csr_ill fail on the planted CSR bugs ($(1))"
 endef
 
+# Interrupts (takibi #1983): both wrappers leave irq free; an interrupt
+# entry is no RVFI record and the handler's first retire has intr = 1.
+# formal/rv32z and formal/rv32p run cover (an intr retire is reachable,
+# so the interrupt path is not vacuous); rv32z also runs liveness, hang,
+# pc_fwd and pc_bwd at depths past the three CSR writes that enable an
+# interrupt. The negative control plants an interrupt bug
+# (EXPERIMENT=rvfi-planted-intr: an interrupt entry leaves mstatus.MIE
+# set, so a held line re-enters the handler without a retire) that
+# liveness must find on both cores.
+build/rv32z_rvfi_intr.v: $(RV32_SOURCES)
+	@mkdir -p build
+	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
+	EXPERIMENT=rvfi-planted-intr $(RV32_GEN) zicsr > $@
+
+build/rv32p_rvfi_intr.v: $(RV32_SOURCES)
+	@mkdir -p build
+	cd $(ROOT) && dune build ./ip/rv32/bin/rvfi_verilog.exe
+	EXPERIMENT=rvfi-planted-intr $(RV32_GEN) pipeline > $@
+
+define intr_negative
+	@if RVFI_CORE_DIR=$(CURDIR)/$(1) rv32/run.sh build/$(1)_rvfi_intr.v build/$(1)_intr liveness_ch0; \
+	  then echo "FAIL: the planted interrupt bug passed liveness on $(1)" >&2; exit 1; \
+	  elif grep -q 'Assert failed' build/$(1)_intr/cores/takibi_rv32/checks/liveness_ch0.log; \
+	  then echo "OK: liveness fails on the planted interrupt bug ($(1))"; \
+	  else cat build/$(1)_intr/cores/takibi_rv32/checks/liveness_ch0.log; exit 1; fi
+endef
+
+rv32z-intr-negative: build/rv32z_rvfi_intr.v
+	$(call intr_negative,rv32z)
+
+rv32p-intr-negative: build/rv32p_rvfi_intr.v
+	$(call intr_negative,rv32p)
+
 rv32z: build/rv32z_rvfi.v
 	RVFI_CORE_DIR=$(CURDIR)/rv32z rv32/run.sh build/rv32z_rvfi.v build/rv32z
 
@@ -140,7 +173,8 @@ rv32p-negative: build/rv32p_rvfi_planted.v
 # of the subset's solver time); the pipelined core keeps them. The full
 # matrix gates takibi's hardware_publish.sh (takibi #1919).
 SMOKE_CHECKS := pc_bwd_ch0 causal_ch0 unique_ch0 liveness_ch0 hang
-# rv32p's checks.cfg also has the CSR checks (takibi #1917); rv32 has none
+# rv32p's checks.cfg also has the CSR checks (takibi #1917) and the
+# interrupt cover (takibi #1983, seconds); rv32 has neither
 RV32_SMOKE_INSNS := insn_add_ch0 insn_addi_ch0 insn_and_ch0 insn_andi_ch0 \
   insn_auipc_ch0 insn_beq_ch0 insn_bge_ch0 insn_bgeu_ch0 insn_blt_ch0 \
   insn_bltu_ch0 insn_bne_ch0 insn_jal_ch0 insn_jalr_ch0 insn_lui_ch0 \
@@ -158,7 +192,7 @@ SMOKE_JOBS ?= 10
 SMOKE_JOBS_RV32 ?= 6
 SMOKE_JOBS_RV32P ?= 5
 SMOKE_JOBS_RV32Z ?= 2
-RV32P_SMOKE_CHECKS := $(SMOKE_CHECKS) 'insn_*' 'csr*'
+RV32P_SMOKE_CHECKS := $(SMOKE_CHECKS) 'insn_*' 'csr*' cover
 
 rv32-rv32p-smoke: build/rv32_rvfi.v build/rv32p_rvfi.v
 	rm -f build/smoke.pool
@@ -188,7 +222,7 @@ rv32-negative: build/rv32_rvfi_planted.v
 clean:
 	rm -rf build arbiter_*/
 
-.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke rv32-rv32p-smoke rv32-hang-negative rv32p-hang-negative rv32z rv32z-smoke rv32z-csr-negative rv32p-csr-negative
+.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke rv32-rv32p-smoke rv32-hang-negative rv32p-hang-negative rv32z rv32z-smoke rv32z-csr-negative rv32p-csr-negative rv32z-intr-negative rv32p-intr-negative
 
 # Small RTL-to-generic-Yosys-netlist equivalence and Verilator SVA pilots.
 .PHONY: eqy-uart sva-uart

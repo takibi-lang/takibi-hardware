@@ -164,7 +164,9 @@ end
    and its synthesised logic are unchanged without it. Memory fields are
    in the aligned form (RISCV_FORMAL_ALIGNED_MEM): word address, byte-lane
    masks, lane-placed data. A synchronous trap that halts the core retires
-   with [trap] = [halt] = 1. *)
+   with [trap] = [halt] = 1. An interrupt entry is not a record: the
+   handler's first retire has [intr] = 1 (riscv-formal's convention,
+   takibi #1983). *)
 module Rvfi = struct
   type 'a t =
     { valid : 'a
@@ -452,6 +454,14 @@ let create
      and hang checks (formal/rv32, takibi #1916), which must fail on it. *)
   let planted_hang =
     Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-hang")
+  in
+  (* EXPERIMENT=rvfi-planted-intr plants an interrupt bug, an interrupt
+     entry leaving mstatus.MIE set, so a held interrupt line re-enters the
+     handler forever without retiring an instruction: the negative control
+     of the interrupt reporting (formal/rv32z, takibi #1983), which the
+     liveness check must fail on. *)
+  let planted_intr =
+    Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-intr")
   in
   let alu =
     Alu.create
@@ -1225,11 +1235,12 @@ let create
           [ ( Fetch
             , [ if_
                   take_irq
-                  ((retire_irq <-- vdd)
-                   :: enter_trap
-                        ~cause:(vdd @: zero 26 @: irq_code)
-                        ~tval:(zero 32)
-                        ~deleg:irq_deleg)
+                  (((retire_irq <-- vdd)
+                    :: enter_trap
+                         ~cause:(vdd @: zero 26 @: irq_code)
+                         ~tval:(zero 32)
+                         ~deleg:irq_deleg)
+                   @ if planted_intr then [ mstatus_mie <-- mstatus_mie.value ] else [])
                   [ if_
                       fetch_ready
                       [ mem_read <-- vdd
@@ -1515,19 +1526,28 @@ let create
         (if fetch_overlap then mux2 mem_op agu next_pc else agu)
   in
   Option.iter rvfi ~f:(fun sink ->
-    let valid = retire.value |: halting.value in
+    (* An interrupt entry (retire_irq) is not a retire for riscv-formal
+       (takibi #1983): it reports no record, and the next record, the
+       handler's first instruction, has [intr] = 1, which exempts it from
+       pc_fwd and its predecessor from pc_bwd. *)
+    let valid = (retire.value &: ~:(retire_irq.value)) |: halting.value in
     let%hw_var rvfi_order = Always.Variable.reg ~width:64 spec in
-    Always.(compile [ when_ valid [ rvfi_order <-- rvfi_order.value +:. 1 ] ]);
+    let%hw_var rvfi_intr = Always.Variable.reg ~width:1 spec in
+    Always.(
+      compile
+        [ when_ valid [ rvfi_order <-- rvfi_order.value +:. 1 ]
+        ; if_ retire_irq.value [ rvfi_intr <-- vdd ] [ when_ valid [ rvfi_intr <-- gnd ] ]
+        ]);
     let rf_addr x = uresize x 5 in
     let load_retire = retire.value &: sm.is Load in
     let store_retire = retire.value &: mem_write.value in
     sink
       { Rvfi.valid
       ; order = rvfi_order.value
-      ; insn = mux2 (retire_irq.value |: fetch_fault.value) (zero 32) ir
+      ; insn = mux2 fetch_fault.value (zero 32) ir
       ; trap = halting.value |: retire_trap.value
       ; halt = halting.value
-      ; intr = gnd
+      ; intr = rvfi_intr.value
       ; mode = priv
       ; ixl = of_int ~width:2 1
       ; rs1_addr = rf_addr (rs1_field ir)
