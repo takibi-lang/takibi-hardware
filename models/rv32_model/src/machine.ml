@@ -24,7 +24,7 @@
    - mcycle, minstret (and h, and the user-level aliases) are read through
      [csr_input]; the model does not store them, so a write to a machine
      counter only affects what [csr_input] returns (the core's counters in
-     lockstep; writable with [s] there). Standalone runs read zero.
+     lockstep, writable there with or without [s]; takibi #1982). Standalone runs read zero.
    - misa, mvendorid, marchid, mimpid read as 0, mhartid as [hartid] (misa reports the
      extensions with [s]). Other CSRs are illegal, as are writes to
      read-only CSRs (address bits 11..10 = 3) and accesses from a lower

@@ -146,8 +146,8 @@ data with the reference memory.
   multi-cycle core with Zicsr (`rvfi_verilog.exe zicsr`, formal/rv32z).
   The RVFI CSR fields (`Core.Rvfi_csr`) report the written value before
   WARL legalisation, as riscv-formal's NERV does, and only for CSR
-  instructions. mcycle and minstret are left out: without S both cores
-  ignore writes to them, which csrw rejects (follow-up: takibi #1982). A synchronous trap already
+  instructions. csrw also covers mcycle and minstret, writable on both
+  cores (#1982). A synchronous trap already
   retires as riscv-formal expects (the faulting instruction with trap = 1
   and pc_wdata at the handler). Interrupts (takibi #1983): the wrappers
   leave irq free; an interrupt entry is no RVFI record, and the handler's

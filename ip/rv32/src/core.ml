@@ -54,7 +54,8 @@
    With [~zicsr:true] (issue #3; the ECP5 MCU) the core also has the Zicsr
    instructions, MRET, WFI (a no-op), the machine-mode CSRs of
    Rv32_model.Machine (same implementation choices), mcycle/minstret, and
-   interrupts from [irq] (bit 0 software, 1 timer, 2 external). Once
+   interrupts from [irq] (bit 0 software, 1 timer, 2 external). mcycle and
+   minstret are writable (MRW; takibi #1982). Once
    mtvec <> 0 a trap enters the handler instead of halting; interrupts are
    taken in Fetch, at an instruction boundary, with priority external >
    software > timer. Trap and interrupt entries retire with [retire_trap]
@@ -67,7 +68,7 @@
    SRET, SFENCE.VMA (a no-op until there is a TLB), mstatus MPRV/SUM/MXR/
    TVM/TW/TSR, mcounteren/scounteren, Sstc (stimecmp against the [time]
    input, the CLINT's mtime), SEIP from [seip] (the PLIC's S context), and
-   the PMP and trigger CSRs reading zero, and writable mcycle/minstret. Interrupts are taken in the
+   the PMP and trigger CSRs reading zero. Interrupts are taken in the
    model's priority order MEI, MSI, MTI, SEI, SSI, STI, when the target
    mode's vector is non-zero.
 
@@ -245,8 +246,7 @@ module Rvfi_csr = struct
      it; [reads]: rd <> 0 or it is CSRRS/CSRRC (it reads the CSR);
      [writes]: it writes the CSR (CSRRW, or a non-zero rs1/uimm);
      [wdata]: the value it writes. The CSR states are the values before
-     the instruction. [counters_writable]: the core implements mcycle and
-     minstret writes. *)
+     the instruction. *)
   let create
     ~retire
     ~insn
@@ -260,7 +260,6 @@ module Rvfi_csr = struct
     ~mcause
     ~mcycle
     ~minstret
-    ~counters_writable
     =
     let open Signal in
     let addr = insn.:[31, 20] in
@@ -278,9 +277,8 @@ module Rvfi_csr = struct
       and hh = hit hi in
       let h = hl |: hh in
       let half c = ones_if hh 32 @: ones_if hl 32 &: repeat c 64 in
-      let w = if counters_writable then writes else gnd in
       ( half reads
-      , half w
+      , half writes
       , mux2 h v (zero 64)
       , mux2 h (mux2 hh (wdata @: v.:[31, 0]) (v.:[63, 32] @: wdata)) (zero 64) )
     in
@@ -1121,6 +1119,15 @@ let create
                  else v.:(31) @: zero 27 @: v.:[3, 0])
           ]
       ; w 0x343 [ mtval <-- v ]
+      ; (* Counter writes (mcycle/minstret are MRW; takibi #1982): the
+           written value is what the next instruction reads, so they
+           override this cycle's increment. *)
+        w 0xb00 [ mcycle <-- mcycle.value.:[63, 32] @: v ]
+      ; w 0xb80 [ mcycle <-- v @: mcycle.value.:[31, 0] ]
+      ; (* the writing instruction does not count (its delayed increment
+           is dropped) *)
+        w 0xb02 [ minstret <-- minstret.value.:[63, 32] @: v; retired_pending <-- gnd ]
+      ; w 0xb82 [ minstret <-- v @: minstret.value.:[31, 0]; retired_pending <-- gnd ]
       ]
       @
       if not s
@@ -1145,15 +1152,6 @@ let create
         ; w 0x142 [ scause <-- v.:(31) @: zero 26 @: v.:[4, 0] ]
         ; w 0x143 [ stval <-- v ]
         ; w 0x180 ((satp <-- (v &: of_int ~width:32 0x803f_ffff)) :: tlb_flush)
-        ; (* Counter writes (S only, as Linux-class software expects them
-             writable): the written value is what the next instruction
-             reads, so they override this cycle's increment. *)
-          w 0xb00 [ mcycle <-- mcycle.value.:[63, 32] @: v ]
-        ; w 0xb80 [ mcycle <-- v @: mcycle.value.:[31, 0] ]
-        ; (* the writing instruction does not count (its delayed increment
-             is dropped) *)
-          w 0xb02 [ minstret <-- minstret.value.:[63, 32] @: v; retired_pending <-- gnd ]
-        ; w 0xb82 [ minstret <-- v @: minstret.value.:[31, 0]; retired_pending <-- gnd ]
         ; w 0x14d [ stimecmp <-- stimecmp.value.:[63, 32] @: v ]
         ; w 0x15d [ stimecmp <-- v @: stimecmp.value.:[31, 0] ]
         ])
@@ -1579,7 +1577,6 @@ let create
       ~mcause:mcause.value
       ~mcycle:mcycle.value
       ~minstret:minstret.value
-      ~counters_writable:s
     |> Rvfi_csr.Of_signal.apply_names ~prefix:"rvfi_csr_" ~naming_op:( -- )
     |> sink);
   { O.mem_addr

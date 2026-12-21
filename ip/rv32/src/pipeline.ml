@@ -23,7 +23,7 @@
    decision cycles (the lockstep bench samples irq there).
 
    Machine-mode CSRs, traps and halting (no handler: mtvec = 0) follow
-   Core without [~s]: writes to the counters are ignored, mcause keeps bit
+   Core without [~s]: mcycle/minstret are writable (#1982), mcause keeps bit
    31 and bits 3..0.
 
    Ports: [core.mem_*] is the data port and [imem_*] the instruction port,
@@ -641,6 +641,21 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
                                (csr_hit 0x342)
                                [ mcause <-- csr_new.:(31) @: zero 27 @: csr_new.:[3, 0] ]
                            ; when_ (csr_hit 0x343) [ mtval <-- csr_new ]
+                           ; (* counter writes (MRW, takibi #1982) override
+                                this cycle's increments: the writing
+                                instruction does not count *)
+                             when_
+                               (csr_hit 0xb00)
+                               [ mcycle <-- mcycle.value.:[63, 32] @: csr_new ]
+                           ; when_
+                               (csr_hit 0xb80)
+                               [ mcycle <-- csr_new @: mcycle.value.:[31, 0] ]
+                           ; when_
+                               (csr_hit 0xb02)
+                               [ minstret <-- minstret.value.:[63, 32] @: csr_new ]
+                           ; when_
+                               (csr_hit 0xb82)
+                               [ minstret <-- csr_new @: minstret.value.:[31, 0] ]
                            ]
                        ; when_
                            cd.mret
@@ -872,7 +887,6 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
       ~mcause:mcause.value
       ~mcycle:mcycle.value
       ~minstret:minstret.value
-      ~counters_writable:false
     |> Core.Rvfi_csr.Of_signal.apply_names ~prefix:"rvfi_csr_" ~naming_op:( -- )
     |> sink);
   { O.core; imem_addr = fetch_pc; imem_read = request }
