@@ -137,4 +137,12 @@ budget 16881 94 HARTS=2 FB=1 || fail "soc_i9 HARTS=2 FB=1 budget rejects its mea
 budget 10618 94 FB=1 || fail "soc_i9 FB=1 budget rejects its measurement"
 budget 16881 94 HARTS=2 && fail "soc_i9 HARTS=2 budget accepted the HARTS=2 FB=1 measurement"
 
+# The smoke's wall-clock budget (takibi #1984): an overrun fails by name and
+# kills the whole group (a background child too); a run in time passes with
+# its elapsed time and keeps the command's status.
+./time_budget.sh 1 slow sh -c 'sleep 30 & sleep 30' > /dev/null 2> "$tmp/tb.err" && fail "time_budget accepted an overrun"
+grep -q '^slow: over budget: killed after' "$tmp/tb.err" || fail "time_budget overrun not named: $(cat "$tmp/tb.err")"
+./time_budget.sh 5 fast true | grep -q '^fast: 0 s of the 5 s budget' || fail "time_budget did not report a run in time"
+./time_budget.sh 5 fast false > /dev/null && fail "time_budget hid the command's failure"
+
 echo "OK: check self-tests"

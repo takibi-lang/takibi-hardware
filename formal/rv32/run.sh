@@ -15,7 +15,8 @@
 # so sby exits 0 on a failed proof too: the verdict is its DONE line.
 # RVFI_CORE_DIR names the directory of checks.cfg and wrapper.sv
 # (default formal/rv32; formal/rv32p for the pipeline, takibi #1915).
-# Logs: DIR/cores/takibi_rv32/checks/<check>.log.
+# Logs: DIR/cores/takibi_rv32/checks/<check>.log. With RVFI_POOL set it
+# only prepares DIR and lists the checks (rv32/pool.sh).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 verilog=$(realpath "${1:?usage: run.sh VERILOG DIR [CHECK...]}")
@@ -38,6 +39,13 @@ for p in "$@"; do
   [ ${#m[@]} -gt 0 ] || { echo "run.sh: no check $p" >&2; exit 2; }
   checks+=("${m[@]}")
 done
+# RVFI_POOL=FILE (takibi #1984): only prepare; append "<checks dir> <check>"
+# lines to FILE for rv32/pool.sh, which runs several cores' checks in one
+# pool of solver slots.
+if [ -n "${RVFI_POOL:-}" ]; then
+  printf "$PWD %s\n" "${checks[@]}" >> "$RVFI_POOL"
+  exit 0
+fi
 printf '%s\n' "${checks[@]}" |
   xargs -P "${JOBS:-$(nproc)}" -I{} sh -c \
     'sby -f {}.sby > {}.log 2>&1; if grep -q "DONE (PASS" {}.log; then echo "PASS {}"; else echo "FAIL {}"; fi' |

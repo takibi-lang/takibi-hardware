@@ -148,19 +148,29 @@ RV32_SMOKE_INSNS := insn_add_ch0 insn_addi_ch0 insn_and_ch0 insn_andi_ch0 \
   insn_slti_ch0 insn_sltiu_ch0 insn_sltu_ch0 insn_sra_ch0 insn_srai_ch0 \
   insn_srl_ch0 insn_srli_ch0 insn_sub_ch0 insn_xor_ch0 insn_xori_ch0
 
-# Run as make -j4 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
-# (formal-rv32-smoke): the solver slots are split so that both cores'
-# subsets end together, 12 solvers at a time with the defaults.
-# rv32z-smoke is not in it (takibi #1917: 5-minute budget).
+# Run as make -j3 rv32-rv32p-smoke rv32-negative rv32p-negative
+# (formal-rv32-smoke): both cores' subsets share one pool of SMOKE_JOBS
+# solver slots (rv32/pool.sh, takibi #1984), the pipeline's first (its
+# checks are the longer ones), next to the two single-check controls:
+# SMOKE_JOBS + 2 solvers at a time. rv32-smoke and rv32p-smoke still run
+# one core alone. rv32z-smoke is not in it (takibi #1917: 5-minute budget).
+SMOKE_JOBS ?= 10
 SMOKE_JOBS_RV32 ?= 6
 SMOKE_JOBS_RV32P ?= 5
 SMOKE_JOBS_RV32Z ?= 2
+RV32P_SMOKE_CHECKS := $(SMOKE_CHECKS) 'insn_*' 'csr*'
+
+rv32-rv32p-smoke: build/rv32_rvfi.v build/rv32p_rvfi.v
+	rm -f build/smoke.pool
+	RVFI_POOL=$(CURDIR)/build/smoke.pool RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(RV32P_SMOKE_CHECKS)
+	RVFI_POOL=$(CURDIR)/build/smoke.pool rv32/run.sh build/rv32_rvfi.v build/rv32_smoke $(SMOKE_CHECKS) $(RV32_SMOKE_INSNS)
+	rv32/pool.sh $(SMOKE_JOBS) build/smoke.pool
 
 rv32-smoke: build/rv32_rvfi.v
 	JOBS=$(SMOKE_JOBS_RV32) rv32/run.sh build/rv32_rvfi.v build/rv32_smoke $(SMOKE_CHECKS) $(RV32_SMOKE_INSNS)
 
 rv32p-smoke: build/rv32p_rvfi.v
-	JOBS=$(SMOKE_JOBS_RV32P) RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(SMOKE_CHECKS) 'insn_*' 'csr*'
+	JOBS=$(SMOKE_JOBS_RV32P) RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(RV32P_SMOKE_CHECKS)
 
 rv32z-smoke: build/rv32z_rvfi.v
 	JOBS=$(SMOKE_JOBS_RV32Z) RVFI_CORE_DIR=$(CURDIR)/rv32z rv32/run.sh build/rv32z_rvfi.v build/rv32z_smoke
@@ -178,7 +188,7 @@ rv32-negative: build/rv32_rvfi_planted.v
 clean:
 	rm -rf build arbiter_*/
 
-.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke rv32-hang-negative rv32p-hang-negative rv32z rv32z-smoke rv32z-csr-negative rv32p-csr-negative
+.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke rv32-rv32p-smoke rv32-hang-negative rv32p-hang-negative rv32z rv32z-smoke rv32z-csr-negative rv32p-csr-negative
 
 # Small RTL-to-generic-Yosys-netlist equivalence and Verilator SVA pilots.
 .PHONY: eqy-uart sva-uart

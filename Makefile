@@ -253,14 +253,26 @@ formal-rv32:
 # The riscv-formal smoke subset in make ci (takibi #1947): both cores'
 # instruction checks plus pc_bwd, causal, unique, liveness, hang (#1916),
 # the pipeline's machine CSR checks (#1917; rv32z's run in formal-rv32) and the two planted-bug
-# controls, concurrently (formal/Makefile splits 12 solver slots; about 4
-# minutes on the 24-CPU host). The full formal-rv32 matrix gates takibi's
+# controls, concurrently (one pool of 10 solver slots + 2 controls; 160-353 s
+# on the 24-CPU host depending on its load, takibi #1984). The full formal-rv32 matrix gates takibi's
 # hardware_publish.sh (takibi #1919). The Verilog is generated first,
 # serially: two dune builds in one tree abort on its lock.
 RV32_FORMAL_VERILOG := build/rv32_rvfi.v build/rv32_rvfi_planted.v build/rv32p_rvfi.v build/rv32p_rvfi_planted.v
+#
+# The 5-minute budget is enforced (takibi #1984): scripts/time_budget.sh
+# kills the solver run at SMOKE_BUDGET_SECS and fails make ci by name, and
+# prints the elapsed time when it passes. The solvers are 12 at most
+# (formal/Makefile's SMOKE_JOBS pool of 10 + the two controls); under takibi,
+# TAKIBI_VCPU_LEASE_RUN names its scripts/vcpu_lease_run.sh and the run holds
+# SMOKE_VCPUS of the host-wide vCPU budget, so QEMU lanes cannot take those
+# cores. The clock starts once the lease is granted. Raising the budget is
+# the maintainer's decision, not a fix for a red smoke.
+SMOKE_BUDGET_SECS ?= 300
+SMOKE_VCPUS ?= 12
+SMOKE_LEASE = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(SMOKE_VCPUS))
 formal-rv32-smoke:
 	$(MAKE) --no-print-directory -C formal $(RV32_FORMAL_VERILOG)
-	$(MAKE) --no-print-directory -C formal -j4 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
+	$(SMOKE_LEASE) scripts/time_budget.sh $(SMOKE_BUDGET_SECS) formal-rv32-smoke $(MAKE) --no-print-directory -C formal -j3 rv32-rv32p-smoke rv32-negative rv32p-negative
 
 # JTAG from the fabric (#10): load designs/jtag_i9, then drscan ER1.
 jtag-test:
