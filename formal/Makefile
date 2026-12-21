@@ -86,7 +86,7 @@ build/rv32p_rvfi_csr.v: $(RV32_SOURCES)
 	EXPERIMENT=rvfi-planted-csr $(RV32_GEN) pipeline > $@
 
 CSR_RED_CHECKS := csrw_mstatus_ch0 csrw_mtvec_ch0 csrw_mscratch_ch0 csrw_mepc_ch0 \
-  csrw_mcause_ch0 csr_ill_c00_ch0 csr_ill_f11_ch0
+  csrw_mcause_ch0 csrw_mcycle_ch0 csrw_minstret_ch0 csr_ill_c00_ch0 csr_ill_f11_ch0
 
 define csr_negative
 	@if RVFI_CORE_DIR=$(CURDIR)/$(1) rv32/run.sh build/$(1)_rvfi_csr.v build/$(1)_csr $(CSR_RED_CHECKS); \
