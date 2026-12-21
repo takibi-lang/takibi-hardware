@@ -146,10 +146,10 @@ data with the reference memory.
   The RVFI CSR fields (`Core.Rvfi_csr`) report the written value before
   WARL legalisation, as riscv-formal's NERV does, and only for CSR
   instructions. mcycle and minstret are left out: without S both cores
-  ignore writes to them, which csrw rejects. A synchronous trap already
+  ignore writes to them, which csrw rejects (follow-up: takibi #1982). A synchronous trap already
   retires as riscv-formal expects (the faulting instruction with trap = 1
   and pc_wdata at the handler); interrupts are tied off, so the
-  interrupt-entry retire is not checked. Planted CSRRC-sets and
+  interrupt-entry retire is not checked (takibi #1983). Planted CSRRC-sets and
   read-only-write-does-not-trap bugs (EXPERIMENT=rvfi-planted-csr) must
   fail every csrw check and csr_ill_c00, csr_ill_f11
   (rv32z-csr-negative, rv32p-csr-negative). Not covered yet: the csrc_*
