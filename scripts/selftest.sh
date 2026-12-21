@@ -145,4 +145,18 @@ grep -q '^slow: over budget: killed after' "$tmp/tb.err" || fail "time_budget ov
 ./time_budget.sh 5 fast true | grep -q '^fast: 0 s of the 5 s budget' || fail "time_budget did not report a run in time"
 ./time_budget.sh 5 fast false > /dev/null && fail "time_budget hid the command's failure"
 
+# takibi #1985: under TAKIBI_VCPU_LEASE_RUN the full formal-rv32 matrix holds
+# FORMAL_VCPUS of takibi's vCPU lease and runs exactly that many solvers.
+# echo stands in for the lease runner and prints the command it was given.
+lease_line=$(TAKIBI_VCPU_LEASE_RUN=echo make -s -C .. formal-rv32 MAKE=: FORMAL_VCPUS=7)
+case $lease_line in
+  "7 env JOBS=7 : "*) ;;
+  *) fail "formal-rv32 does not run under TAKIBI_VCPU_LEASE_RUN with JOBS fixed: $lease_line" ;;
+esac
+plain_line=$(env -u TAKIBI_VCPU_LEASE_RUN make -s -n -C .. formal-rv32 MAKE=:)
+case $plain_line in
+  ": "*) ;;
+  *) fail "formal-rv32 without TAKIBI_VCPU_LEASE_RUN is not the plain matrix: $plain_line" ;;
+esac
+
 echo "OK: check self-tests"

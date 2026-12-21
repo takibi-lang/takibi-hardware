@@ -246,9 +246,16 @@ formal:
 # riscv-formal on the RV32I core and on the pipeline, each with its
 # planted-bug controls (takibi #1690, #1915, #1916 liveness/hang, #1917
 # machine CSRs; formal/rv32, formal/rv32p, formal/rv32z).
-# Slow (minutes on many cores), so not in ci.
+# Slow (minutes on many cores), so not in ci. Under takibi
+# (TAKIBI_VCPU_LEASE_RUN names its scripts/vcpu_lease_run.sh, as
+# hardware_publish.sh sets it) the matrix holds FORMAL_VCPUS of the host-wide
+# vCPU lease and runs exactly that many solvers (JOBS is fixed to it), so it
+# no longer takes every core from a leased smoke or QEMU lane (takibi #1985).
+# Without the variable JOBS is the caller's (run.sh defaults it to nproc).
+FORMAL_VCPUS ?= 12
+FORMAL_LEASE = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(FORMAL_VCPUS) env JOBS=$(FORMAL_VCPUS))
 formal-rv32:
-	$(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative rv32-hang-negative rv32p-hang-negative rv32z rv32z-csr-negative rv32p-csr-negative
+	$(FORMAL_LEASE) $(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative rv32-hang-negative rv32p-hang-negative rv32z rv32z-csr-negative rv32p-csr-negative
 
 # The riscv-formal smoke subset in make ci (takibi #1947): both cores'
 # instruction checks plus pc_bwd, causal, unique, liveness, hang (#1916),
