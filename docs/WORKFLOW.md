@@ -131,8 +131,9 @@ data with the reference memory.
   does not forward C's result to rs2, EXPERIMENT=rvfi-planted-bypass)
   must fail reg. Liveness and hang on both cores (takibi #1916): the
   retire after any non-halting retire comes within 20 cycles (rv32,
-  trigger at 10, check at 30; 50 on the pipeline, whose divisions take
-  32), and the first retire comes by cycle 20 (60 on the pipeline). Only
+  trigger at 10, check at 30; 90 on the pipeline, whose divisions take
+  32 and where an interrupt entry can discard one and enter a handler
+  that starts with another, takibi #1983), and the first retire comes by cycle 20 (60 on the pipeline). Only
   these two checks bound the bus: under RISCV_FORMAL_FAIRNESS the
   wrappers assume each ready/rvalid input is low at most 2 cycles in a
   row. A planted hang (a LUI that never leaves Read_rs2, or EX on the
