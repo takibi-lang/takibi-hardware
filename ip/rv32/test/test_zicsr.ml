@@ -321,3 +321,49 @@ let%expect_test "random programs with CSRs and interrupts" =
     Rv32i: 300 programs, 51540 instructions, 1900 interrupts, 0 failures
     |}]
 ;;
+
+(* mcycle and minstret are MRW (takibi #1982): a write sets the counter,
+   which then keeps counting from the written value; the instruction that
+   writes minstret is not counted. The lockstep model reads the counters
+   from the core, so this test checks the values themselves. *)
+let counter_write_program =
+  [ A.li 1 1000 @ A.li 2 7
+  ; [ A.csrw C.mcycle 1
+    ; A.csrr 3 C.mcycle
+    ; A.csrr 4 C.mcycle
+    ; A.csrw 0xb80 2
+    ; A.csrr 5 0xb80
+    ; A.csrw C.minstret 1
+    ; A.csrr 6 C.minstret
+    ; A.csrr 7 C.minstret
+    ; A.csrw 0xb82 2
+    ; A.csrr 8 0xb82
+    ]
+  ; List.mapi [ 3; 4; 5; 6; 7; 8 ] ~f:(fun k r -> A.sw r 0 (0x700 + (4 * k)))
+  ; [ A.csrw C.mtvec 0; A.ebreak ]
+  ]
+  |> List.concat
+;;
+
+let show_counter_writes (r : H.result) =
+  let w k = Stdlib.Bytes.get_int32_le r.memory (0x700 + (4 * k)) |> Int32.to_int_trunc in
+  printf
+    "trap=%s mismatch=%b mcycle: +%d then +%d, mcycleh=%d; minstret: %d, %d, minstreth=%d\n"
+    (Option.value_map r.trap ~default:"none" ~f:Int.to_string)
+    (Option.is_some r.mismatch)
+    (w 0 - 1000)
+    (w 1 - w 0)
+    (w 2)
+    (w 3)
+    (w 4)
+    (w 5)
+;;
+
+let%expect_test "counter writes: set, then keep counting (#1982)" =
+  show_counter_writes (H.run ~zicsr:true counter_write_program);
+  show_counter_writes (H.run ~zicsr:true ~s:true counter_write_program);
+  [%expect {|
+    trap=2 mismatch=false mcycle: +3 then +4, mcycleh=7; minstret: 1000, 1001, minstreth=7
+    trap=2 mismatch=false mcycle: +3 then +4, mcycleh=7; minstret: 1000, 1001, minstreth=7
+    |}]
+;;

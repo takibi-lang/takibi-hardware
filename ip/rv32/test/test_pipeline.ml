@@ -61,3 +61,8 @@ let%expect_test "pipeline: random programs in lockstep" =
     |}]
 ;;
 
+
+let%expect_test "pipeline: counter writes (#1982)" =
+  Test_zicsr.show_counter_writes (PH.run Test_zicsr.counter_write_program);
+  [%expect {| trap=2 mismatch=false mcycle: +0 then +1, mcycleh=7; minstret: 1000, 1001, minstreth=7 |}]
+;;
