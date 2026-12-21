@@ -252,15 +252,15 @@ formal-rv32:
 
 # The riscv-formal smoke subset in make ci (takibi #1947): both cores'
 # instruction checks plus pc_bwd, causal, unique, liveness, hang (#1916),
-# the machine CSR checks (#1917, both cores) and the two planted-bug
+# the pipeline's machine CSR checks (#1917; rv32z's run in formal-rv32) and the two planted-bug
 # controls, concurrently (formal/Makefile splits 12 solver slots; about 4
 # minutes on the 24-CPU host). The full formal-rv32 matrix gates takibi's
 # hardware_publish.sh (takibi #1919). The Verilog is generated first,
 # serially: two dune builds in one tree abort on its lock.
-RV32_FORMAL_VERILOG := build/rv32_rvfi.v build/rv32_rvfi_planted.v build/rv32p_rvfi.v build/rv32p_rvfi_planted.v build/rv32z_rvfi.v
+RV32_FORMAL_VERILOG := build/rv32_rvfi.v build/rv32_rvfi_planted.v build/rv32p_rvfi.v build/rv32p_rvfi_planted.v
 formal-rv32-smoke:
 	$(MAKE) --no-print-directory -C formal $(RV32_FORMAL_VERILOG)
-	$(MAKE) --no-print-directory -C formal -j5 rv32-smoke rv32-negative rv32p-smoke rv32p-negative rv32z-smoke
+	$(MAKE) --no-print-directory -C formal -j4 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
 
 # JTAG from the fabric (#10): load designs/jtag_i9, then drscan ER1.
 jtag-test:

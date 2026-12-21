@@ -68,8 +68,9 @@ LIVE_CHECKS := liveness_ch0 hang
 # mepc, mcause and csr_ill for five accesses that must trap. The pipeline
 # lists them in formal/rv32p/checks.cfg; the multi-cycle core runs them on
 # its Zicsr configuration (rvfi_verilog.exe zicsr, formal/rv32z), since
-# formal/rv32 checks the core without Zicsr. Both are in the smoke (about
-# 20 s and 5 s). Their negative control plants two Zicsr bugs
+# formal/rv32 checks the core without Zicsr. The pipeline's are in the
+# smoke (about 5 s); rv32z (about 20 s alone) runs in formal-rv32, since
+# adding it pushed the smoke past 5 minutes. Their negative control plants two Zicsr bugs
 # (EXPERIMENT=rvfi-planted-csr: CSRRC sets, a read-only CSR write does not
 # trap) that every csrw check and csr_ill_c00, csr_ill_f11 must find; on
 # the multi-cycle core that takes about 4 minutes, so the controls run in
@@ -147,10 +148,10 @@ RV32_SMOKE_INSNS := insn_add_ch0 insn_addi_ch0 insn_and_ch0 insn_andi_ch0 \
   insn_slti_ch0 insn_sltiu_ch0 insn_sltu_ch0 insn_sra_ch0 insn_srai_ch0 \
   insn_srl_ch0 insn_srli_ch0 insn_sub_ch0 insn_xor_ch0 insn_xori_ch0
 
-# Run as make -j5 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
-# rv32z-smoke (formal-rv32-smoke): the solver slots are split so that both
-# cores' subsets end together, 12 solvers at a time with the defaults
-# (rv32z-smoke's 10 checks take about 20 s on 2 more).
+# Run as make -j4 rv32-smoke rv32-negative rv32p-smoke rv32p-negative
+# (formal-rv32-smoke): the solver slots are split so that both cores'
+# subsets end together, 12 solvers at a time with the defaults.
+# rv32z-smoke is not in it (takibi #1917: 5-minute budget).
 SMOKE_JOBS_RV32 ?= 6
 SMOKE_JOBS_RV32P ?= 5
 SMOKE_JOBS_RV32Z ?= 2

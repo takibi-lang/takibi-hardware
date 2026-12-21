@@ -156,12 +156,12 @@ data with the reference memory.
   checks, interrupts, the A extension (stock riscv-formal has no checks
   for it; lockstep bench) (takibi #1918).
 - `make formal-rv32-smoke` (takibi #1947), in `make ci`: the subset of
-  `make formal-rv32` that takes about 4 minutes with 14 solvers at a time.
+  `make formal-rv32` that takes about 4 minutes with 12 solvers at a time.
   pc_bwd, causal, unique, liveness and hang on both cores (the hang
   controls stay in the full matrix), the pipelined core's
   instruction checks, the multi-cycle core's instruction checks without
-  its 8 slow load/store checks, the machine CSR checks on both cores
-  (#1917), and both planted-bug controls; reg and pc_fwd and the hang and
+  its 8 slow load/store checks, the pipeline's machine CSR checks
+  (#1917; rv32z's in the full matrix), and both planted-bug controls; reg and pc_fwd and the hang and
   CSR controls stay in the full matrix.
 - `make -C formal sva-uart` checks the transmitter's idle level and frame
   timing in Verilator. It checks start and stop bits, the busy interval,
