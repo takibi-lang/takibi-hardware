@@ -3,6 +3,20 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-22: CoreMark on mcu_i9, the 40 MHz baseline (#75 step 1)
+
+- CoreMark beside Dhrystone: bench/coremark fetches eembc/coremark at
+  96a71e47 (checksums verified before every build, not committed) and has our
+  own port layer. `make coremark-sim` (in make ci) checks CRCs and CPI in
+  Cyclesim; `make -C designs/mcu_i9 coremark-check` runs Dhrystone and
+  CoreMark on the board from one placed and routed design.
+- Board, 40 MHz, GCC 15.2.0 -O2: CoreMark 88.55, CoreMark/MHz 2.214, CPI
+  1.559; Dhrystone 0.621 DMIPS/MHz, 24.83 DMIPS, CPI 1.667. Both seed sets
+  validated (12.4 s each). takibi#2001 compares with these.
+- Simulation and board give the same CPI to three decimals.
+- The first board run's check missed the first UART line behind a NUL byte
+  (B-0075).
+
 ## 2026-12-22: writable mcycle/minstret; mcu_i9 MAX_LC 5000 -> 5400 (takibi#1982)
 
 - The cores now write mcycle and minstret without S-mode too, as the

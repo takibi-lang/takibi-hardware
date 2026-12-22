@@ -67,6 +67,39 @@ the reference cores cannot run that binary unchanged. Compare its CPI
 with the other rows, not its cycle count; re-measuring the reference
 cores with the pinned toolchain is still to do.
 
+## CoreMark and Dhrystone on the i9 MCU (board, 40 MHz)
+
+The baseline for a change to the pipeline or the clock: compare both
+benchmarks. Measured on the Colorlight i9 on 2026-12-22 with
+`make -C designs/mcu_i9 coremark-check` ([bench/coremark](../bench/coremark/))
+at ccf83a9, whose RTL is that of 2a25f20 (writable mcycle/minstret, takibi
+#1982). Dhrystone and both CoreMark images ran on one placed and routed
+design; the three bitstreams differ only in block RAM contents.
+
+| Benchmark | Work | Cycles | Instructions | CPI | Per MHz | At 40 MHz |
+|-----------|------|-------:|-------------:|----:|--------:|----------:|
+| CoreMark 1.0, seeds 0,0,0x66 | 1100 iterations, 12.42 s | 496,874,503 | 318,677,528 | 1.559 | **2.214** | **88.55** iterations/s |
+| CoreMark validation, seeds 0x3415,0x3415,0x66 | 1100 iterations, 12.45 s | 498,168,127 | 318,929,154 | 1.562 | -- | -- |
+| Dhrystone 2.2 | 500 runs, 11.5 ms | 458,522 | 275,020 | 1.667 | **0.621** | **24.83** DMIPS |
+
+    CoreMark 1.0 : 88.553548 / GCC15.2.0 -O2 -march=rv32im_zicsr -mabi=ilp32 -ffreestanding -nostdlib -mno-relax / Static; code, data and stack in on-chip block RAM
+    CoreMark/MHz 1.0 : 2.214 / GCC15.2.0 -O2 -march=rv32im_zicsr -mabi=ilp32 -ffreestanding -nostdlib -mno-relax / Static; code, data and stack in on-chip block RAM, memory:core clock 1:1
+
+- Both CoreMark runs printed "Correct operation validated"; crcfinal is
+  0x33ff and 0x30f5, the same as a native x86-64 build of the same source
+  gives for 1100 iterations. The board's time agrees with the host's clock
+  (12.42 s and 12.43 s).
+- The compiler is the pinned xPack GCC 15.2.0-1. sw/build.sh also passes -Os
+  before -O2; the last one counts. The benchmark is eembc/coremark 96a71e47,
+  unmodified; only the port layer is ours.
+- Design: 5276 TRELLIS_COMB, 32 DP16KD, default nextpnr seed, estimated
+  Fmax 43.22 MHz against 40 MHz.
+- `make coremark-sim` (Cyclesim, one iteration, in `make ci`) gives CPI
+  1.559 with the performance seeds and 1.562 with the validation seeds, as
+  the board does. It is for comparing CPI; it is not a reportable score.
+- CoreMark is a trademark of SPEC. Its data is 2000 bytes, so it says
+  nothing about memories slower than this block RAM.
+
 ## Reading the results
 
 - rv32 is the smallest core in LUTs on both families (about the size of
@@ -90,7 +123,7 @@ cores with the pinned toolchain is still to do.
 - With M (#5) the binary uses MUL/DIV instead of libgcc loops: 6% fewer
   instructions, slightly higher CPI (multi-cycle multiply and divide),
   0.385 DMIPS/MHz.
-- The i9 runs at 50 MHz from the PLL (estimated Fmax 52.8 MHz): 0.385 x
+- The multi-cycle i9 ran at 50 MHz from the PLL (estimated Fmax 52.8 MHz): 0.385 x
   50 = 19.3 DMIPS. Further work on the CPI x Fmax trade-off: issue #23.
 
 ## Full designs (place and route)
