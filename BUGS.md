@@ -149,6 +149,51 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0077: every seed of the pipelined MCU was limited by one commit-to-fetch path
+
+- Date: 2026-12-22
+- Project: ip/rv32 (Pipeline), designs/mcu_i9 (takibi #2001; the path
+  family of B-0051)
+- Found at: S3 (nextpnr, 10 seeds); Found-by: design; Catchable at: S3
+  (seeds of one netlist; no cheaper stage has routing delays, though the
+  logic depth is visible after synthesis)
+- Class: fmax
+- Symptom: the MCU without an MMU ran at 40 MHz while soc_i9 meets 50. Its
+  Fmax over 10 seeds: median 42.48 MHz (40.96-44.14). soc_i9 is no
+  counter-example: it uses the multi-cycle core, which has no forwarding.
+- Cause: in all 10 seeds the critical path ends at the fetch queue
+  (q0_pc) and has 16-19 ns of routing in 22.7-24.4 ns. In RTL terms: C's
+  instruction is decoded, reads a CSR and decides whether it traps or
+  takes an interrupt (9 seeds start at c_insn, one at mtime, whose
+  comparison with mtimecmp raises the timer interrupt); that decides whether and what C writes back; the value is forwarded into the
+  ALU, the branch comparison resolves, and the redirect gates the ID/EX
+  advance and the fetch queue's clock enables. Four stages' decisions in
+  one cycle, most of them for cases that cannot matter: a trapping C
+  flushes EX anyway, and a redirect empties the queue anyway.
+- Fix: the same four stages, in two steps (seeds 1-10 each, CoreMark CPI
+  1.559 and Dhrystone CPI 1.67 throughout):
+
+  | Step | Fmax median (min-max), MHz | TRELLIS_COMB |
+  |------|---------------------------|-------------:|
+  | before | 42.48 (40.96-44.14) | 5276 |
+  | nextpnr --placer-heap-timingweight 30 only | 43.06 (41.44-45.32) | 5276 |
+  | 1: forward only c_result; EX leaves on "C is not waiting for memory"; a redirect clears EX instead of gating the enables | 47.36 (44.43-50.31) | 4936 |
+  | 2: decoded bits and forwarding matches in registers; CSR legality decided in ID | 58.42 (54.46-61.38) | 4472 |
+  | 2, built for 50 MHz | 56.83 (51.36-60.28) | 4525 |
+  | 2 for 50 MHz, with --placer-heap-timingweight 30 (kept) | 59.40 (52.14-60.57) | 4525 |
+
+  The one cost is a bubble when an instruction uses the result of the CSR
+  read or SC right before it. Not tried, because not needed: registering
+  the redirect (one more cycle per taken branch) and a third multiplier
+  cycle. The next limits, near 60 MHz, are block RAM output -> load
+  alignment -> ex_a/ex_b and the forwarded branch comparison -> next pc.
+- Regression: `make synth` fails below 50 MHz; the random lockstep suites,
+  riscv-tests and riscv-formal (formal/rv32p) cover the new forwarding.
+  Planted: no bubble after a late result, a redirect that leaves EX
+  valid, and an AMO that C does not wait for each fail the random
+  lockstep; a CSR access that is wrongly legal does not, only
+  riscv-formal's csr_ill sees it.
+
 ### B-0076: the CoreMark build wrote its image under a path resolved after cd
 
 - Date: 2026-12-22

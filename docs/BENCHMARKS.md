@@ -67,10 +67,28 @@ the reference cores cannot run that binary unchanged. Compare its CPI
 with the other rows, not its cycle count; re-measuring the reference
 cores with the pinned toolchain is still to do.
 
-## CoreMark and Dhrystone on the i9 MCU (board, 40 MHz)
+## CoreMark and Dhrystone on the i9 MCU (board)
 
-The baseline for a change to the pipeline or the clock: compare both
-benchmarks. Measured on the Colorlight i9 on 2026-12-22 with
+For a change to the pipeline or the clock, compare both benchmarks.
+
+At 50 MHz, after takibi#2001 (B-0077), measured on the board on 2026-12-22
+with `make -C designs/mcu_i9 coremark-check`, same compiler and flags as
+below:
+
+| Benchmark | Work | Cycles | Instructions | CPI | Per MHz | At 50 MHz |
+|-----------|------|-------:|-------------:|----:|--------:|----------:|
+| CoreMark 1.0, seeds 0,0,0x66 | 1400 iterations, 12.65 s | 632,387,164 | 405,590,421 | 1.559 | **2.214** | **110.69** iterations/s |
+| CoreMark validation, seeds 0x3415,0x3415,0x66 | 1400 iterations, 12.68 s | 634,030,318 | 405,908,765 | 1.562 | -- | -- |
+| Dhrystone 2.2 | 500 runs, 9.2 ms | 458,522 | 275,020 | 1.667 | **0.621** | **31.03** DMIPS |
+
+    CoreMark 1.0 : 110.691684 / GCC15.2.0 -O2 -march=rv32im_zicsr -mabi=ilp32 -ffreestanding -nostdlib -mno-relax / Static; code, data and stack in on-chip block RAM
+
+Design: 4525 TRELLIS_COMB, 32 DP16KD; estimated Fmax over 10 nextpnr seeds
+59.40 (52.14-60.57) MHz, median (min-max).
+
+### The 40 MHz baseline
+
+Measured on the Colorlight i9 on 2026-12-22 with
 `make -C designs/mcu_i9 coremark-check` ([bench/coremark](../bench/coremark/))
 at ccf83a9, whose RTL is that of 2a25f20 (writable mcycle/minstret, takibi
 #1982). Dhrystone and both CoreMark images ran on one placed and routed
@@ -133,4 +151,5 @@ design; the three bitstreams differ only in block RAM contents.
 | designs/mcu (RV32E, 4 KiB) | iCE40HX1K | 1059-1093 LC | | 10 / 16 | 45 MHz (12) |
 | designs/mcu_i9 (RV32I, 64 KiB) | ECP5 LFE5U-45F | 1491 / 43848 LUT slots | 340 | 32 / 108 DP16KD | 57 MHz (25) |
 | designs/mcu_i9, pipelined core (#4, 2026-11-05) | ECP5 LFE5U-45F | 4698 TRELLIS_COMB | | 32 / 108 DP16KD | 40.8 MHz (40): 24.8 DMIPS on the board |
+| designs/mcu_i9, takibi#2001 (2026-12-22) | ECP5 LFE5U-45F | 4525 TRELLIS_COMB | 1378 | 32 / 108 DP16KD | 59.40 MHz, median of 10 seeds (50): 31.0 DMIPS, CoreMark 110.7 on the board |
 | designs/soc_i9 (Linux SoC, multi-cycle core, cache) | ECP5 LFE5U-45F | 8318 TRELLIS_COMB | | 18 / 108 DP16KD | 52.4 MHz (50): 0.203 DMIPS/MHz in Linux U-mode |

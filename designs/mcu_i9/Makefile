@@ -11,7 +11,8 @@ EXPECT_BRAM := 32
 # the fetch overlap (#4); 3981 with M and A (#5: multiplier adders,
 # divider, AMO unit; 4 MULT18X18D). The
 # LFE5U-45F has 43,848 LUTs.
-# 2026-12-22: 5276 with writable mcycle/minstret (takibi #1982; 4879 before).
+# 2026-12-22: 5276 with writable mcycle/minstret (takibi #1982; 4879 before);
+# 4525 after takibi #2001 registered the pipeline's decoded bits.
 # Raise deliberately and note why in HISTORY.md.
 MAX_LC := 5400
 FIRMWARE := sw/dhrystone_rv32i.bin
@@ -20,6 +21,10 @@ BOARD_SIM_FIRMWARE := sw/dhrystone_sim.bin
 # The post-synthesis board stage runs the interrupt test (sw/irq).
 NETLIST_SIM_FIRMWARE := sw/irq_rv32i.bin
 include ../../mk/ecp5.mk
+# As designs/soc_i9: the placer weighs timing three times more. 10-seed Fmax
+# of the 50 MHz MCU, median (min-max): 56.83 (51.36-60.28) MHz without,
+# 59.40 (52.14-60.57) MHz with it (takibi #2001, BUGS.md B-0077).
+PNR += --placer-heap-timingweight 30
 
 # CoreMark (#75, bench/coremark): the same placed and routed design as
 # top.bit (Dhrystone) with another program in block RAM, so CoreMark and

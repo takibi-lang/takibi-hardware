@@ -37,6 +37,21 @@ done, what was learned, and the numbers measured that day.
   most of them the instruction checks of both cores.
 - Formal files only; the generated Verilog is unchanged.
 
+## 2026-12-22: mcu_i9 from 40 to 50 MHz (takibi#2001)
+
+- One path limited every nextpnr seed: commit-stage decode, CSR read and
+  trap decision -> forward -> branch -> redirect -> fetch queue (B-0077).
+  Forwarding only the c_result register and registering the decoded bits
+  and forwarding matches removed it without a new stage. mcu_i9 now also
+  passes --placer-heap-timingweight 30, as soc_i9 does.
+- 10 seeds, median (min-max): 42.48 (40.96-44.14) -> 59.40 (52.14-60.57) MHz;
+  5276 -> 4525 TRELLIS_COMB. MAX_LC stays 5400.
+- Board, 50 MHz: CoreMark 88.55 -> 110.69 (2.2138 per MHz, CPI 1.559, both
+  unchanged); Dhrystone 24.83 -> 31.03 DMIPS (458,522 cycles for 500 runs,
+  unchanged). Both gain 25%, the clock ratio.
+- CoreMark runs 1400 iterations now: 1100 would take 9.9 s at 50 MHz, and
+  the rules need 10 s.
+
 ## 2026-12-22: CoreMark on mcu_i9, the 40 MHz baseline (#75 step 1)
 
 - CoreMark beside Dhrystone: bench/coremark fetches eembc/coremark at

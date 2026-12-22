@@ -22,11 +22,11 @@ Expected:
 - The terminal shows (open it first, then reload with `make i9-prog`):
 
       dhrystone: runs=500 cycles=... instret=...
-      dhrystone: DMIPS/MHz=0.370
+      dhrystone: DMIPS/MHz=0.620
 
-  0.370 is the simulation result with the pinned toolchain
+  0.620 is what the pipelined core gives in simulation and on the board
   (docs/BENCHMARKS.md). The system clock is 50 MHz from the PLL, so this
-  is about 18.5 DMIPS; "Microseconds for one run" assumes the clock in
+  is about 31 DMIPS; "Microseconds for one run" assumes the clock in
   the firmware, check it against a stopwatch on a long run if in doubt.
 - The LED counter runs at 50 MHz: the blink rates are twice those of a
   25 MHz build.
