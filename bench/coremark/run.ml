@@ -44,6 +44,9 @@ let too_short = "ERROR! Must execute for at least 10 secs for a valid result!"
 
 let check ?wall kind text =
   let reportable = Option.is_some wall in
+  (* The board's first line follows a NUL: the UART line is low while the
+     FPGA is reconfigured (B-0075). *)
+  let text = String.lstrip text ~drop:(Char.equal '\000') in
   let lines = String.split_lines text |> List.map ~f:String.strip in
   let has l = List.mem lines l ~equal:String.equal in
   if not (has "coremark: done") then fail "the run did not finish";
@@ -112,7 +115,7 @@ let () =
   | [| _; "sim"; k; image |] ->
     let text = simulate image in
     print_string (String.filter text ~f:(fun c -> not (Char.equal c '\r')));
-    check (kind k) text
+    check (kind k) ("\000" ^ text) (* as a board capture starts *)
   | [| _; "board"; k; log; wall |] ->
     check ~wall:(Float.of_string wall) (kind k) (In_channel.read_all log)
   | _ -> fail "usage: run.exe sim perf|valid IMAGE | run.exe board perf|valid LOG WALL"

@@ -55,10 +55,10 @@ coremark-check: coremark
 	@test "$(FPGA_I9_LEASE_HELD)" = 1 || { echo "FAIL coremark-check: hold the fpga-i9 lease and set FPGA_I9_LEASE_HELD=1" >&2; exit 1; }
 	cd $(ROOT) && dune build ./bench/coremark/run.exe
 	@sha256sum $(BUILD)/top.bit $(BUILD)/coremark_perf.bit $(BUILD)/coremark_valid.bit
-	$(CAPTURE) $(BUILD)/dhrystone.uart.log 90 '^dhrystone: runs' '^dhrystone: DMIPS/MHz=[0-9.]+' -- $(LOAD) $(BUILD)/top.bit
-	@grep -a '^dhrystone:' $(BUILD)/dhrystone.uart.log
+	$(CAPTURE) $(BUILD)/dhrystone.uart.log 90 'dhrystone: runs' 'dhrystone: DMIPS/MHz=[0-9.]+' -- $(LOAD) $(BUILD)/top.bit
+	@grep -a 'dhrystone:' $(BUILD)/dhrystone.uart.log
 	@for k in perf valid; do \
-	  wall=$$($(CAPTURE) $(BUILD)/coremark_$$k.uart.log 90 '^coremark: start' '^Total ticks' -- \
+	  wall=$$($(CAPTURE) $(BUILD)/coremark_$$k.uart.log 90 'coremark: start' 'Total ticks' -- \
 	    $(LOAD) $(BUILD)/coremark_$$k.bit) || exit 1; \
 	  $(COREMARK_RUN) board $$k $(BUILD)/coremark_$$k.uart.log $$wall || exit 1; \
 	done

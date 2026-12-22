@@ -149,6 +149,39 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0076: the CoreMark build wrote its image under a path resolved after cd
+
+- Date: 2026-12-22
+- Project: bench/coremark/build.sh (#75)
+- Found at: S1 (first simulation, no image to load); Found-by: test;
+  Catchable at: S1
+- Class: our own checks (script)
+- Symptom: build.sh succeeded, but the image was not where the caller
+  asked: it was in bench/coremark/bench/coremark/build/.
+- Cause: the relative output path was made absolute after `cd` into the
+  script's directory.
+- Fix: resolve it before the `cd`.
+- Regression: `make coremark-sim` and `make -C designs/mcu_i9 coremark`
+  both pass relative paths from different directories.
+
+### B-0075: the CoreMark board check missed the first UART line
+
+- Date: 2026-12-22
+- Project: designs/mcu_i9 coremark-check, bench/coremark/run.ml (#75)
+- Found at: S4 (first board run); Found-by: hardware; Catchable at: S1
+- Class: testbench
+- Symptom: the board's run was complete, but the check failed with "a port
+  layer line is missing", and the start time was never seen.
+- Cause: the capture starts with one NUL byte, most likely the UART line
+  being low while the FPGA is reconfigured with the port already open. The
+  patterns were anchored at the start of the line and the parser compared
+  whole lines, so both missed the first one. Cyclesim's UART monitor starts
+  after reset and never sees such a byte.
+- Fix: the patterns are not anchored, and the parser drops leading NULs
+  (only those: a NUL later in the report still fails).
+- Regression: run.exe sim puts a NUL in front of the simulated report
+  before checking it (`make coremark-sim`, in make ci).
+
 ### B-0074: mcycle/minstret ignored writes without S-mode
 
 - Date: 2026-12-21

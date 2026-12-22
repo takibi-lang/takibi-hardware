@@ -8,6 +8,8 @@
 # TIMEOUT seconds after the load for a line matching the extended regex END.
 # Prints the host's wall-clock seconds between the first match of START and
 # of END (0.02 s polling), an independent check of the board's own time.
+# The line is low while the FPGA is reconfigured, which arrives as a NUL
+# byte before the first line (B-0075): do not anchor START with ^.
 # The caller holds the host's fpga-i9 lease and says so with
 # FPGA_I9_LEASE_HELD=1, as for scripts/hdmi_capture.sh.
 set -euo pipefail
