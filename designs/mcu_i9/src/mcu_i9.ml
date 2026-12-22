@@ -1,5 +1,6 @@
-(* Colorlight i9 v7.2 (Lattice ECP5 LFE5U-45F) top level for the MCU:
-   RV32I + Zicsr (CSRs, interrupts, mcycle/minstret), 64 KiB RAM, a
+(* Colorlight i9 v7.2 (Lattice ECP5 LFE5U-45F) top level for the MCU: the
+   pipelined RV32IMA + Zicsr core without an MMU (Rv32.Pipeline; machine
+   mode only, CSRs, interrupts, mcycle/minstret), 64 KiB RAM, a
    50 MHz system clock from the 25 MHz oscillator through the ECP5 PLL
    (Pll; EXPERIMENT=no-pll runs from the 25 MHz pin directly), 115200
    baud through the ext board's DAPLink USB serial port, LED D2.
@@ -23,10 +24,10 @@ let osc_mhz = 25
 
 (* The system clock: the one setting the PLL, nextpnr (--freq, through
    `main.exe clock-mhz`), the UART divider, the start-up hold and the
-   testbenches follow. Chosen below the estimated Fmax with a margin
-   (issue #23). *)
+   testbenches follow. Chosen below the estimated Fmax with a margin over
+   several nextpnr seeds (issue #23; takibi #2001, B-0077). *)
 let use_pll = not (Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "no-pll"))
-let clock_mhz = if use_pll then 40 else osc_mhz
+let clock_mhz = if use_pll then 50 else osc_mhz
 let clock_hz = clock_mhz * 1_000_000
 
 let config =

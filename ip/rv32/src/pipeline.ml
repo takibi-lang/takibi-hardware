@@ -4,12 +4,15 @@
      IF  fetch through the instruction port (one request per cycle when
          the memory allows: a new request may go out in the cycle the
          previous one's data arrives); a two-entry queue decouples it
-     ID  decode, read the register file (asynchronous, distributed RAM),
+     ID  decode (EX and C get the decoded bits in registers), read the
+         register file (asynchronous, distributed RAM),
          bypassing the value the commit stage writes in this cycle
      EX  ALU, shifts (barrel), branch and jump resolution (predicted not
          taken: a taken one redirects fetch, 2 bubbles), address
          generation, multiply (one extra cycle) and divide (32 cycles);
-         operands bypass the commit stage's result
+         operands bypass the commit stage's result register (what C
+         makes in its own cycle, load data, CSR reads and SC results,
+         costs a bubble)
      C   commit: the only stage with architectural side effects: data
          memory (loads, stores, LR/SC, AMOs through the data port), CSRs,
          MRET, traps and interrupts, the register write and the retire
@@ -74,6 +77,15 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   let decode insn =
     Decode.create ~zicsr:true ~m:true ~a:true ~zifencei:true ~base { Decode.I.insn }
   in
+  (* a stage's decoded instruction, registered with the instruction itself *)
+  let decoded_regs prefix =
+    Decode.O.map2 Decode.O.port_names Decode.O.port_widths ~f:(fun n w -> r (prefix ^ n) w)
+  in
+  let load_decoded regs d =
+    Always.proc
+      (Decode.O.to_list (Decode.O.map2 regs d ~f:(fun (v : Always.Variable.t) x -> Always.(v <-- x))))
+  in
+  let values = Decode.O.map ~f:(fun (v : Always.Variable.t) -> v.value) in
   (* ---------------------------------------------------------------- *)
   (* Pipeline registers *)
   let halted = r "halted" 1 in
@@ -95,6 +107,13 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   let ex_valid = r "ex_valid" 1
   and ex_pc = r "ex_pc" 32
   and ex_insn = r "ex_insn" 32
+  and ex_dec = decoded_regs "ex_dec_"
+  (* C's instruction writes the source register of EX's (rs1, rs2), and does
+     so with c_result; set when EX is loaded (timing, takibi #2001) *)
+  and ex_c_rs1 = r "ex_c_rs1" 1
+  and ex_c_rs2 = r "ex_c_rs2" 1
+  and ex_fwd_rs1 = r "ex_fwd_rs1" 1
+  and ex_fwd_rs2 = r "ex_fwd_rs2" 1
   and ex_a = r "ex_a" 32
   and ex_b = r "ex_b" 32
   and ex_busy = r "ex_busy" 1 (* multi-cycle M operation in progress *)
@@ -108,6 +127,7 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   let c_valid = r "c_valid" 1
   and c_pc = r "c_pc" 32
   and c_insn = r "c_insn" 32
+  and c_dec = decoded_regs "c_dec_"
   and c_result = r "c_result" 32 (* ALU, link, LUI/AUIPC, M result *)
   and c_addr = r "c_addr" 32 (* data address *)
   and c_store = r "c_store" 32 (* rs2 *)
@@ -156,15 +176,17 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   and halting = w "halting" ~default:gnd in
   (* ---------------------------------------------------------------- *)
   (* C: decode and data *)
-  let cd = decode c_insn.value in
+  let cd = values c_dec in
   let c_rd = c_insn.value.:[7 + reg_bits - 1, 7] in
   let c_funct3 = c_insn.value.:[14, 12] in
   let c_size = c_funct3.:[1, 0] in
-  let c_atomic = cd.lr |: cd.sc |: cd.amo in
-  let c_writes_rd =
-    cd.lui |: cd.auipc |: cd.jal |: cd.jalr |: cd.load |: cd.op_imm |: cd.op |: cd.csr |: cd.mul
-    |: cd.div |: c_atomic
+  (* which instructions write rd, and which of them only in C's own cycle
+     (memory data, a CSR, SC's result) rather than with c_result *)
+  let late (d : _ Decode.O.t) = d.load |: d.lr |: d.amo |: d.csr |: d.sc in
+  let writes_rd (d : _ Decode.O.t) =
+    d.lui |: d.auipc |: d.jal |: d.jalr |: d.op_imm |: d.op |: d.mul |: d.div |: late d
   in
+  let c_writes_rd = writes_rd cd in
   let lane = c_addr.value.:[1, 0] in
   let store_mask =
     mux
@@ -229,13 +251,13 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
     ; 0xf14, zero 32
     ]
   in
-  let csr_exists = List.map csrs ~f:(fun (a, _) -> csr_hit a) |> reduce ~f:( |: ) in
   let csr_old =
     (List.map csrs ~f:(fun (a, v) -> repeat (csr_hit a) 32 &: v) |> reduce ~f:( |: ))
     -- "csr_old"
   in
   let csr_src = c_src.value in
-  let csr_writes = (c_funct3.:[1, 0] ==:. 1) |: (c_insn.value.:[19, 15] <>:. 0) in
+  let csr_writes_of insn = (insn.:[13, 12] ==:. 1) |: (insn.:[19, 15] <>:. 0) in
+  let csr_writes = csr_writes_of c_insn.value in
   (* EXPERIMENT=rvfi-planted-csr plants Core's two Zicsr bugs (CSRRC
      sets, a read-only CSR write does not trap): the negative control of
      the csrw and csr_ill checks on the pipeline (takibi #1917). *)
@@ -251,10 +273,12 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
       ; (if planted_csr then csr_old |: csr_src else csr_old &: ~:csr_src)
       ]
   in
-  let csr_illegal =
-    cd.csr
-    &: (~:csr_exists
-        |: if planted_csr then gnd else csr_writes &: (csr_addr.:[11, 10] ==:. 3))
+  (* decided in ID, as part of the decoder's illegal (timing, takibi #2001) *)
+  let csr_illegal insn =
+    let addr = insn.:[31, 20] in
+    let exists = List.map csrs ~f:(fun (a, _) -> addr ==:. a) |> reduce ~f:( |: ) in
+    ~:exists
+    |: if planted_csr then gnd else csr_writes_of insn &: (addr.:[11, 10] ==:. 3)
   in
   let sc_ok = reservation_valid.value &: (reservation_addr.value ==: c_addr.value) in
   let amo_new =
@@ -296,7 +320,7 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   in
   (* ---------------------------------------------------------------- *)
   (* EX *)
-  let xd = decode ex_insn.value in
+  let xd = values ex_dec in
   let rs1_of x = x.:[15 + reg_bits - 1, 15]
   and rs2_of x = x.:[20 + reg_bits - 1, 20]
   and rd_of x = x.:[7 + reg_bits - 1, 7] in
@@ -306,26 +330,19 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
       rf_wdata.value
       v
   in
-  (* Operands: C's result is forwarded to the ALU, except a value C loads
-     from memory (timing: RAM output -> ALU -> branch -> fetch address was
-     the critical path); that one only goes into ex_a/ex_b, and EX waits a
-     cycle for it (a load-use bubble). *)
-  let c_loads = cd.load |: cd.lr |: cd.amo in
-  let ex_dep =
-    c_valid.value
-    &: c_writes_rd
-    &: (c_rd <>:. 0)
-    &: (c_rd ==: rs1_of ex_insn.value |: (c_rd ==: rs2_of ex_insn.value))
-  in
-  let a_next = bypass_c ~rs:(rs1_of ex_insn.value) ex_a.value -- "ex_a_next" in
-  let b_next = bypass_c ~rs:(rs2_of ex_insn.value) ex_b.value -- "ex_b_next" in
-  let bypass_alu ~rs v =
-    mux2
-      (rf_we.value &: ~:c_loads &: (c_rd ==: rs) &: (rs <>:. 0))
-      c_wb_nonload
-      v
-  in
-  let a = bypass_alu ~rs:(rs1_of ex_insn.value) ex_a.value -- "ex_a_fwd" in
+  (* Operands: only c_result, a register, is forwarded to the ALU. A value C
+     makes in its own cycle (memory data, a CSR, SC's result) goes into
+     ex_a/ex_b only and EX waits a cycle for it: a bubble after a load, a CSR
+     read or an SC. Timing (takibi #2001): C's decoder, CSR read and trap
+     decision in front of the ALU, the branch and the fetch queue were the
+     critical path. The forward does not ask whether C commits: if C traps
+     it flushes EX as well. *)
+  let ex_dep = c_valid.value &: (ex_c_rs1.value |: ex_c_rs2.value) in
+  let next_operand depends v = mux2 (rf_we.value &: depends.Always.Variable.value) rf_wdata.value v in
+  let a_next = next_operand ex_c_rs1 ex_a.value -- "ex_a_next" in
+  let b_next = next_operand ex_c_rs2 ex_b.value -- "ex_b_next" in
+  let bypass_alu fwd v = mux2 (c_valid.value &: fwd.Always.Variable.value) c_result.value v in
+  let a = bypass_alu ex_fwd_rs1 ex_a.value -- "ex_a_fwd" in
   (* EXPERIMENT=rvfi-planted-bypass (environment, at generation time)
      plants a bug, no forwarding of C's result to rs2: the negative
      control of the riscv-formal checks on the pipeline (formal/rv32p,
@@ -334,11 +351,11 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
     Option.equal String.equal (Sys.getenv "EXPERIMENT") (Some "rvfi-planted-bypass")
   in
   let b =
-    (if planted_bypass then ex_b.value else bypass_alu ~rs:(rs2_of ex_insn.value) ex_b.value)
+    (if planted_bypass then ex_b.value else bypass_alu ex_fwd_rs2 ex_b.value)
     -- "ex_b_fwd"
   in
   (* EX needs C's result and does not have it in [a]/[b] this cycle *)
-  let ex_needs_c = ex_dep &: (~:(c_done.value) |: c_loads) -- "ex_needs_c" in
+  let ex_needs_c = ex_dep &: late cd -- "ex_needs_c" in
   let x_funct3 = ex_insn.value.:[14, 12] in
   let x_alt = ex_insn.value.:(30) in
   let x_imm = (Imm.create { Imm.I.insn = ex_insn.value }).imm in
@@ -430,7 +447,20 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
       ex_busy.value
       (mux2 xd.div (ex_busy.value &: (div_count.value ==:. 0)) vdd)
   in
-  let c_free = ~:(c_valid.value) |: c_done.value in
+  (* C is empty or finishes now, not asking whether it traps, takes an
+     interrupt or is a failing SC (timing, takibi #2001): then C flushes EX
+     (or halts), or EX waits a cycle more than it had to. *)
+  let c_waits =
+    mux2
+      (cd.load |: cd.lr)
+      ~:((c_step.value ==:. 1) &: i.mem_rvalid)
+      (mux2
+         cd.amo
+         ~:((c_step.value ==:. 2) &: i.mem_ready)
+         ((cd.store |: cd.sc) &: ~:(i.mem_ready)))
+    -- "c_waits"
+  in
+  let c_free = ~:(c_valid.value) |: ~:c_waits in
   (* (no ~flush here: a flush empties EX and C anyway, below; timing) *)
   (* EXPERIMENT=rvfi-planted-intr plants Core's interrupt bug (an
      interrupt entry leaves mstatus.MIE set; takibi #1983). *)
@@ -452,9 +482,13 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   (* ID (the head of the fetch queue) *)
   let id_valid = q0_valid.value in
   let id_insn = q0_insn.value in
+  let id_dec =
+    let d = decode id_insn in
+    { d with illegal = d.illegal |: (d.csr &: csr_illegal id_insn) }
+  in
   let ex_free = ~:(ex_valid.value) |: ex_advance in
   let id_advance =
-    id_valid &: ex_free &: ~:(redirect.value) &: ~:(halted.value) -- "id_advance"
+    id_valid &: ex_free &: ~:(halted.value) -- "id_advance"
   in
   (* register file: two asynchronous read ports, written by C *)
   let rf_read ~name addr =
@@ -479,7 +513,14 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   in
   let id_a = id_operand ~name:"regfile" id_rs1 -- "id_a"
   and id_b = id_operand ~name:"regfile_rs2" id_rs2 -- "id_b" in
-  ignore rd_of;
+  (* does the instruction that is in C next to ID's in EX write [rs]: EX's
+     if there is one (it leaves when ID's enters), else the one in C *)
+  let id_c_writes ~by rs =
+    let writes d insn = by d &: (rd_of insn ==: rs) in
+    (rs <>:. 0)
+    &: mux2 ex_valid.value (writes xd ex_insn.value) (writes cd c_insn.value)
+  in
+  let by_result d = writes_rd d &: ~:(late d) in
   (* ---------------------------------------------------------------- *)
   (* IF *)
   let consume = id_advance in
@@ -508,7 +549,6 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
   in
   let request = can_request in
   let accepted = request &: i.imem_ready in
-  ignore rd_of;
   Always.(
     compile
       [ mcycle <-- mcycle.value +:. 1
@@ -545,33 +585,26 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
                 :: enter ~cause:(vdd @: zero 27 @: irq_code) ~tval:(zero 32) ~irq:vdd)
                [ when_ (c_step.value ==:. 0) [ decision <-- vdd ]
                ; if_
-                   (c_trap.value |: csr_illegal)
+                   c_trap.value
                    (List.concat
                       [ [ when_
                             (~:(mtvec.value <>:. 0))
                             [ trap_code
-                              <-- mux2
-                                    csr_illegal
-                                    (of_int ~width:3 Core.Trap.illegal)
-                                    (mux
-                                       c_cause.value
-                                       (List.init 16 ~f:(fun k ->
-                                          of_int
-                                            ~width:3
-                                            (match k with
-                                             | 0 -> Core.Trap.misaligned_fetch
-                                             | 2 -> Core.Trap.illegal
-                                             | 3 -> Core.Trap.ebreak
-                                             | 4 | 6 -> Core.Trap.misaligned_access
-                                             | 11 -> Core.Trap.ecall
-                                             | _ -> 0))))
+                              <-- mux
+                                    c_cause.value
+                                    (List.init 16 ~f:(fun k ->
+                                       of_int
+                                         ~width:3
+                                         (match k with
+                                          | 0 -> Core.Trap.misaligned_fetch
+                                          | 2 -> Core.Trap.illegal
+                                          | 3 -> Core.Trap.ebreak
+                                          | 4 | 6 -> Core.Trap.misaligned_access
+                                          | 11 -> Core.Trap.ecall
+                                          | _ -> 0)))
                             ]
                         ]
-                      ; enter
-                          ~cause:
-                            (uresize (mux2 csr_illegal (of_int ~width:4 2) c_cause.value) 32)
-                          ~tval:(mux2 csr_illegal c_insn.value c_tval.value)
-                          ~irq:gnd
+                      ; enter ~cause:(uresize c_cause.value 32) ~tval:c_tval.value ~irq:gnd
                       ])
                    [ (* execute *)
                      if_
@@ -709,6 +742,7 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
           [ c_valid <-- vdd
           ; c_pc <-- ex_pc.value
           ; c_insn <-- ex_insn.value
+          ; load_decoded c_dec xd
           ; c_result
             <-- mux2 xd.mul mul_result.value (mux2 xd.div div_result x_result)
           ; c_addr <-- agu
@@ -754,6 +788,11 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
           [ ex_valid <-- vdd
           ; ex_pc <-- q0_pc.value
           ; ex_insn <-- id_insn
+          ; load_decoded ex_dec id_dec
+          ; ex_c_rs1 <-- id_c_writes ~by:writes_rd id_rs1
+          ; ex_c_rs2 <-- id_c_writes ~by:writes_rd id_rs2
+          ; ex_fwd_rs1 <-- id_c_writes ~by:by_result id_rs1
+          ; ex_fwd_rs2 <-- id_c_writes ~by:by_result id_rs2
           ; ex_a <-- id_a
           ; ex_b <-- id_b
           ; ex_busy <-- gnd
@@ -792,6 +831,9 @@ let create ?(reset_pc = 0) ?rvfi ?rvfi_csr ?(altops = false) ~base scope (i : _ 
           (redirect.value |: flush.value |: flush_q)
           [ q0_valid <-- gnd
           ; q1_valid <-- gnd
+          ; (* a redirect does not gate id_advance (timing): the wrong-path
+               instruction ID hands over in this cycle is dropped here *)
+            when_ redirect.value [ ex_valid <-- gnd ]
           ; when_ (~:accepted) [ pc_f <-- fetch_pc ]
           ; when_ (inflight.value &: ~:response) [ inflight_stale <-- vdd ]
           ]

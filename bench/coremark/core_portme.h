@@ -18,7 +18,7 @@ typedef size_t ee_size_t;
 
 #define align_mem(x) ((void *)(((ee_ptr_int)(x) + 3u) & ~(ee_ptr_int)3u))
 
-/* Ticks are mcycle's low word: at 40 MHz it wraps after 107 s. */
+/* Ticks are mcycle's low word: at 50 MHz it wraps after 86 s. */
 typedef ee_u32 CORE_TICKS;
 
 /* Software floating point (libgcc), used only for the report after the

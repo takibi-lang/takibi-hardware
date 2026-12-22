@@ -29,9 +29,9 @@ include ../../mk/ecp5.mk
 #                         and the validation seeds on the board, and check
 #                         the reports. The caller holds the fpga-i9 lease
 #                         and sets FPGA_I9_LEASE_HELD=1.
-# 1100 iterations are about 12 s at 40 MHz; the rules need at least 10 s and
-# the 32-bit tick count wraps after 107 s: raise it with the clock.
-COREMARK_ITERATIONS ?= 1100
+# 1400 iterations are about 12.6 s at 50 MHz; the rules need at least 10 s and
+# the 32-bit tick count wraps after 86 s: raise it with the clock.
+COREMARK_ITERATIONS ?= 1400
 COREMARK := $(ROOT)/bench/coremark
 COREMARK_RUN := $(ROOT)/_build/default/bench/coremark/run.exe
 I9_TTY ?= $(firstword $(wildcard /dev-host/serial/by-id/usb-ARM_DAPLink*-if01) /dev-host/ttyACM0)
