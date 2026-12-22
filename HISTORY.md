@@ -3,6 +3,18 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-22: writable mcycle/minstret; mcu_i9 MAX_LC 5000 -> 5400 (takibi#1982)
+
+- The cores now write mcycle and minstret without S-mode too, as the
+  privileged specification requires (B-0074). The pipeline gains write
+  muxes on two 64-bit counters.
+- mcu_i9, pinned toolchain, default seed: 4879 -> 5276 TRELLIS_COMB,
+  41.32 -> 43.22 MHz against 40 MHz (one placement each, so the fmax
+  difference is not a gain), 32 DP16KD unchanged.
+- 5276 exceeds the old MAX_LC of 5000. The maintainer raised it to 5400
+  rather than leave the counters read-only on the MCU; it stays a check on
+  growth (12% of the LFE5U-45F used), not a device limit.
+
 ## 2026-12-22: every many-core make step under takibi's vCPU lease (takibi#1991)
 
 - With TAKIBI_VCPU_LEASE_RUN set, cdc-sim, dvi-x2-sim and fmax-seeds hold
