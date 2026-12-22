@@ -93,6 +93,16 @@ synth:
 SEEDS ?= 1 2 3 4 5
 export SEEDS
 FMAX_JOBS ?= 5
+# Under takibi (TAKIBI_VCPU_LEASE_RUN names its scripts/vcpu_lease_run.sh)
+# every many-core step holds the host-wide vCPU lease and runs exactly as
+# many jobs as it holds (takibi #1985, #1991). No lease exceeds LEASE_VCPUS
+# = min(12, HOST_CPUS/2): takibi's worker cap is half the budget, so a fixed
+# 12 could never be granted on a host with fewer than 24 CPUs.
+HOST_CPUS ?= $(shell nproc)
+LEASE_VCPUS := $(shell h=$$(( $(HOST_CPUS) / 2 )); [ $$h -lt 1 ] && h=1; [ $$h -gt 12 ] && h=12; echo $$h)
+lease_min = $(shell a=$(1); b=$(LEASE_VCPUS); [ $$a -lt $$b ] && echo $$a || echo $$b)
+FMAX_LEASE_JOBS = $(call lease_min,$(FMAX_JOBS))
+FMAX_XARGS = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(FMAX_LEASE_JOBS) xargs -P $(FMAX_LEASE_JOBS),xargs -P $(FMAX_JOBS))
 # Each seed's place and route is bounded by FMAX_SEED_TIMEOUT seconds
 # (scripts/fmax_seed.sh, #59); a seed that hits it is listed as "did not
 # converge" and has no seed<n>/nextpnr.log, so it adds no fmax.
@@ -105,7 +115,7 @@ export PNR_TIMEOUT
 fmax-seeds:
 	@for d in $(BOARD_PROJECTS) designs/soc_i9 designs/soc_i9+fb designs/dvi_i9+1080p30; do \
 	  for s in $(SEEDS); do echo "$$d $$s"; done; done | \
-	  xargs -P $(FMAX_JOBS) -L 1 sh -c 's=$$1; case $$0 in \
+	  $(FMAX_XARGS) -L 1 sh -c 's=$$1; case $$0 in \
 	    *+fb) d=$${0%+fb}; set -- -C $$d FB=1 BUILD=build-fb SEED=$$s; b=build-fb ;; \
 	    *+1080p30) d=$${0%+1080p30}; set -- -C $$d MODE=1080p30 SEED=$$s; b=build-1080p30 ;; \
 	    *) d=$$0; set -- -C $$d SEED=$$s; b=build ;; esac; \
@@ -144,10 +154,14 @@ cdc-timing:
 # traffic) over CDC_SIM_SEEDS seeds, after eleven planted faults are shown to
 # fail for the rule each names (ip/fb/sim/cdc_sim.sh, fb_sim.exe cdc-tally)
 CDC_SIM_SEEDS ?= 256
-CDC_SIM_JOBS ?= $(shell nproc)
+CDC_SIM_JOBS ?= $(HOST_CPUS)
+# Under takibi the two asynchronous sims hold LEASE_VCPUS of the vCPU lease
+# and run that many seeds at a time (takibi #1991); the dune builds before
+# them are not leased.
+SIM_RUN = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(LEASE_VCPUS) $(1) $(LEASE_VCPUS),$(1) $(CDC_SIM_JOBS))
 cdc-sim:
 	dune build ./ip/fb/sim/fb_sim.exe ./ip/cdc/bin/cdc_check.exe
-	sh ip/fb/sim/cdc_sim.sh build/cdc_sim $(CDC_SIM_SEEDS) $(CDC_SIM_JOBS)
+	$(call SIM_RUN,sh ip/fb/sim/cdc_sim.sh build/cdc_sim $(CDC_SIM_SEEDS))
 
 # dvi-x2-sim (#48): Dvi_tx_x2's pixel-to-serial clock crossing in an
 # asynchronous Icarus bench (ip/dvi/sim/tb_dvi_x2.v: random clock phase,
@@ -157,7 +171,7 @@ cdc-sim:
 DVI_X2_SIM_SEEDS ?= 64
 dvi-x2-sim:
 	dune build ./ip/dvi/sim/dvi_sim.exe ./ip/cdc/bin/cdc_check.exe
-	sh ip/dvi/sim/x2_sim.sh build/dvi_x2_sim $(DVI_X2_SIM_SEEDS) $(CDC_SIM_JOBS)
+	$(call SIM_RUN,sh ip/dvi/sim/x2_sim.sh build/dvi_x2_sim $(DVI_X2_SIM_SEEDS))
 
 board-sim:
 	$(MAKE) --no-print-directory -C designs/mcu board-sim
@@ -252,7 +266,7 @@ formal:
 # vCPU lease and runs exactly that many solvers (JOBS is fixed to it), so it
 # no longer takes every core from a leased smoke or QEMU lane (takibi #1985).
 # Without the variable JOBS is the caller's (run.sh defaults it to nproc).
-FORMAL_VCPUS ?= 12
+FORMAL_VCPUS ?= $(LEASE_VCPUS)
 FORMAL_LEASE = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(FORMAL_VCPUS) env JOBS=$(FORMAL_VCPUS))
 formal-rv32:
 	$(FORMAL_LEASE) $(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative rv32-hang-negative rv32p-hang-negative rv32z rv32z-csr-negative rv32p-csr-negative
@@ -272,10 +286,12 @@ RV32_FORMAL_VERILOG := build/rv32_rvfi.v build/rv32_rvfi_planted.v build/rv32p_r
 # (formal/Makefile's SMOKE_JOBS pool of 10 + the two controls); under takibi,
 # TAKIBI_VCPU_LEASE_RUN names its scripts/vcpu_lease_run.sh and the run holds
 # SMOKE_VCPUS of the host-wide vCPU budget, so QEMU lanes cannot take those
-# cores. The clock starts once the lease is granted. Raising the budget is
+# cores. The clock starts once the lease is granted. On a host with fewer
+# than 24 CPUs the lease degrades to LEASE_VCPUS (takibi #1991); the 12
+# solvers then share fewer cores and the budget may fail by name. Raising the budget is
 # the maintainer's decision, not a fix for a red smoke.
 SMOKE_BUDGET_SECS ?= 300
-SMOKE_VCPUS ?= 12
+SMOKE_VCPUS ?= $(LEASE_VCPUS)
 SMOKE_LEASE = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(SMOKE_VCPUS))
 formal-rv32-smoke:
 	$(MAKE) --no-print-directory -C formal $(RV32_FORMAL_VERILOG)

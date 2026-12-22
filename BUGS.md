@@ -149,7 +149,29 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
-### B-0072: make ci's riscv-formal smoke had a budget nobody enforced
+### B-0074: a fixed 12-vCPU lease could never be granted below 24 CPUs; the sims took every core
+
+- Date: 2026-12-22
+- Project: Makefile (takibi #1991, after #1984, #1985); make ci, fmax-seeds
+- Found at: S0f (audits of takibi #1984 and #1985); Found-by: review;
+  Catchable at: S3 (scripts/selftest.sh)
+- Class: our own checks (process)
+- Symptom: SMOKE_VCPUS and FORMAL_VCPUS were 12, but takibi's worker cap
+  is half the vCPU budget, so on a host with fewer than 24 CPUs the lease
+  refused the smoke and the matrix ("can never fit the budget"). cdc-sim
+  and dvi-x2-sim ran nproc seeds at a time and fmax-seeds 5 place-and-route
+  jobs, all outside the lease, beside a leased smoke.
+- Cause: the lease size was a constant taken from the 24-CPU host, and
+  only the two formal steps were put under the lease.
+- Fix: LEASE_VCPUS = min(12, HOST_CPUS/2) is the default of every lease;
+  under TAKIBI_VCPU_LEASE_RUN cdc-sim and dvi-x2-sim hold LEASE_VCPUS and
+  run that many seeds at a time, fmax-seeds holds min(FMAX_JOBS,
+  LEASE_VCPUS) and runs that many jobs. Without the variable nothing changes.
+- Regression: scripts/selftest.sh checks the leased and plain command
+  lines of cdc-sim, dvi-x2-sim, fmax-seeds, and the 4-vCPU lease of
+  cdc-sim, fmax-seeds, formal-rv32-smoke and formal-rv32 at HOST_CPUS=8.
+
+### B-0073: make ci's riscv-formal smoke had a budget nobody enforced
 
 - Date: 2026-12-21
 - Project: formal (takibi #1984, #1947); make ci formal-rv32-smoke
