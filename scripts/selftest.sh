@@ -207,4 +207,31 @@ has "$l" "$x2 64" "dvi-x2-sim without TAKIBI_VCPU_LEASE_RUN is not the plain run
 l=$(mk HOST_CPUS=64 -- --eval "$show" selftest-fmax-xargs)
 has "$l" "xargs -P 5" "fmax-seeds without TAKIBI_VCPU_LEASE_RUN is not the plain run"
 
+# B-0078: uart_capture.sh times a program that starts before its loader
+# exits. A pty stands in for the board: START 0.3 s after the loader begins,
+# END 1.5 s later, and the loader exits 1 s after it began.
+python3 - ./uart_capture.sh <<'EOF' || fail "uart_capture.sh does not time from START's arrival"
+import os, pty, subprocess, sys, tempfile, threading, time, tty
+master, slave = pty.openpty()
+tty.setraw(slave)
+def board():
+    time.sleep(0.3)
+    os.write(master, b"\0start\n")
+    time.sleep(1.5)
+    os.write(master, b"end\n")
+with tempfile.TemporaryDirectory() as d:
+    def run(*command):
+        return subprocess.run(
+            ["bash", sys.argv[1], os.ttyname(slave), d + "/log", "10", "start", "end", "--", *command],
+            env={**os.environ, "FPGA_I9_LEASE_HELD": "1"}, capture_output=True, text=True)
+    t = threading.Thread(target=board)
+    t.start()
+    r = run("sleep", "1")
+    t.join()
+    if r.returncode != 0 or not 1.3 <= float(r.stdout) <= 1.9:
+        sys.exit(f"exit {r.returncode}, time {r.stdout!r} for 1.5 s: {r.stderr}")
+    if run("false").returncode == 0:
+        sys.exit("a failed loader was accepted")
+EOF
+
 echo "OK: check self-tests"

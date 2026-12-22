@@ -149,6 +149,25 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
+### B-0078: a late loader exit shortened the host's time of a board run
+
+- Date: 2026-12-22
+- Project: scripts/uart_capture.sh, designs/mcu_i9 coremark-check (takibi
+  #2001; the script is #75's)
+- Found at: S4 (second of three board runs); Found-by: hardware; Catchable
+  at: S3 (scripts/selftest.sh)
+- Class: our own checks (script)
+- Symptom: a correct CoreMark run was refused: "the board counted 12.648 s,
+  the host 12.32 s" (2% allowed). The same bitstream gave 12.63 s next.
+- Cause: the script looked for the first line only after openFPGALoader had
+  exited, but the program starts when the FPGA is configured, before that.
+  A loader that exits late moves the host's start time. The loader's exit
+  was not timed in the failing run, so that it was late there is inferred;
+  the self-test reproduces the mechanism.
+- Fix: the script polls while the loader runs; a failed loader still fails.
+- Regression: scripts/selftest.sh runs it on a pty with a loader that exits
+  after the first line (the old script measured 0.81 s for 1.5 s).
+
 ### B-0077: every seed of the pipelined MCU was limited by one commit-to-fetch path
 
 - Date: 2026-12-22
