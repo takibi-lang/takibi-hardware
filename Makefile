@@ -24,6 +24,8 @@
 #   make arch-test  riscv-arch-test RV32I on the core, M on the golden model
 #   make riscv-tests riscv-tests (ui/um/ua p and v, mi, si; self-checking) on the golden
 #                   model (fetches them once; #25)
+#   make coremark-sim one CoreMark iteration on the simulated i9 MCU, for CPI
+#                   only (bench/coremark, #75; fetches CoreMark once)
 #   make linux-model Linux + the REPL booted on the golden SoC model (#25)
 #   make ci         everything above, including verilate and icebram-check
 #
@@ -218,6 +220,10 @@ linux-model:
 riscv-tests:
 	$(MAKE) --no-print-directory -C bench/riscv_tests run
 
+# CoreMark on the simulated i9 MCU: CRCs checked, not a score (#75).
+coremark-sim:
+	$(MAKE) --no-print-directory -C bench/coremark sim
+
 # The i9 board simulation takes about 2 minutes (Icarus, UART output).
 board-sim-i9:
 	$(MAKE) --no-print-directory -C designs/mcu_i9 board-sim
@@ -227,7 +233,7 @@ names:
 	@$(MAKE) --no-print-directory -C designs/soc_i9 names
 	@$(MAKE) --no-print-directory -C designs/dvi_i9 MODE=1080p30 names
 
-ci: langcheck selftest test formal formal-rv32-smoke arch-test riscv-tests linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check cdc-timing cdc-sim dvi-x2-sim icebram-check ecpbram-check
+ci: langcheck selftest test formal formal-rv32-smoke arch-test riscv-tests coremark-sim linux-model board-sim fb-sim netlist-sim netlist-sim-i9 board-sim-i9 verilate synth names cdc-check cdc-timing cdc-sim dvi-x2-sim icebram-check ecpbram-check
 
 dvi-i9-prog:
 	$(MAKE) --no-print-directory -C designs/dvi_i9 prog
@@ -331,4 +337,4 @@ clean:
 	dune clean
 	@for p in $(BOARD_PROJECTS); do $(MAKE) --no-print-directory -C $$p clean; done
 
-.PHONY: cdc-timing cdc-sim dvi-x2-sim fb-sim dvi-i9-prog formal formal-rv32 formal-rv32-smoke jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean
+.PHONY: cdc-timing cdc-sim dvi-x2-sim fb-sim dvi-i9-prog formal formal-rv32 formal-rv32-smoke jtag-test soc-i9 soc-i9-images soc-i9-sim soc-i9-flash soc-i9-prog versions arch-test riscv-tests coremark-sim linux-model board-sim board-sim-i9 netlist-sim netlist-sim-i9 mcu mcu-prog mcu-term i9 i9-prog i9-term ecpbram-check icebram-check all setup langcheck selftest test verilate synth fmax-seeds names ci clean

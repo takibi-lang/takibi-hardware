@@ -118,6 +118,7 @@ Follows the usual HDL split between reusable IP and chip/board top levels
 | `designs/dvi_i9/` | Colorlight i9 HDMI test pattern (640x480@60; `MODE=1080p30` for 1920x1080, #48) on the ext board |
 | `designs/mcu_i9/` | Colorlight i9 (ECP5 LFE5U-45F) top for the MCU (RV32I, 64 KiB); `mk/ecp5.mk` flow |
 | `bench/ref_cores/` | Reference cores (riscv-ice40 survey): area and Dhrystone, see docs/BENCHMARKS.md |
+| `bench/coremark/` | CoreMark port for the i9 MCU (#75); the benchmark itself is fetched by commit and must stay unmodified |
 | `models/rv32_model/` | RV32I/RV32E golden model (OCaml), MMIO hooks, tiny assembler |
 | `sw/` | Firmware (crt0, linker scripts, `mcu.h`, minimal libc, echo, Dhrystone) |
 | `testlib/` | Test helpers: ASCII waveforms, shared Verilator config; `testlib/netlist`: Yosys iCE40/ECP5 netlists back into HardCaml (S2n) |

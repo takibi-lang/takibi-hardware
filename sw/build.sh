@@ -18,7 +18,9 @@ case $arch in
   *) echo "unknown arch $arch" >&2; exit 2 ;;
 esac
 elf=${out%.bin}.elf
-riscv-none-elf-gcc -march=$march -mabi=$mabi -Os -ffreestanding -nostdlib \
-  -mno-relax -Wl,--no-warn-rwx-segments -Icommon -Ilibc/include \
-  -Lcommon -T common/link_${ram}k.ld "${cflags[@]}" -o "$elf" common/crt0.S "$@" -lgcc
+base=(-march=$march -mabi=$mabi -Os -ffreestanding -nostdlib -mno-relax)
+# BUILD_FLAGS: the compiler flags as a string, for a benchmark's report.
+riscv-none-elf-gcc "${base[@]}" -Wl,--no-warn-rwx-segments -Icommon -Ilibc/include \
+  -Lcommon -T common/link_${ram}k.ld "${cflags[@]}" \
+  -DBUILD_FLAGS="\"${base[*]} ${cflags[*]}\"" -o "$elf" common/crt0.S "$@" -lgcc
 riscv-none-elf-objcopy -O binary "$elf" "$out"

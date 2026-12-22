@@ -84,6 +84,7 @@ in [the verification workflow](docs/WORKFLOW.md#verification-pilots-35).
 | [models](models/) | Golden models: RV32 machine, SoC devices, assembler | tests |
 | [sw](sw/) | Boot ROMs, Linux build and REPL, firmware, Dhrystone | -- |
 | [bench/ref_cores](bench/ref_cores/) | Area and Dhrystone of reference cores | -- |
+| [bench/coremark](bench/coremark/) | CoreMark on the i9 MCU: `make coremark-sim` (CPI only), `make -C designs/mcu_i9 coremark-check` (board) | S1, S4 |
 
 ### Smaller designs
 

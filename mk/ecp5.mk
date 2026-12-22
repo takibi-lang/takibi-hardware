@@ -54,17 +54,23 @@ $(BUILD)/firmware_b0.hex: $(FW_FILE) $(EXE)
 	@mkdir -p $(BUILD)
 	$(EXE) hex $(FW_FILE) $(BUILD)
 
+# $(call swap_firmware,DIR): the recipe that makes $@ from the placed and
+# routed $(BUILD)/placeholder.config and the firmware in DIR/firmware_b*.hex.
+define swap_firmware
+cp $(BUILD)/placeholder.config $@.tmp
+for b in 0 1 2 3; do \
+  ecpbram -i $@.tmp -o $@.swap -f $(BUILD)/placeholder_b$$b.hex -t $(1)/firmware_b$$b.hex && \
+  mv $@.swap $@.tmp || exit 1; \
+done
+$(ROOT)/scripts/strip_ram_data.sh $(BUILD)/placeholder.config > $@.logic_before
+$(ROOT)/scripts/strip_ram_data.sh $@.tmp > $@.logic_after
+cmp -s $@.logic_before $@.logic_after || { echo "ERROR: ecpbram changed more than BRAM contents" >&2; exit 1; }
+rm -f $@.logic_before $@.logic_after
+mv $@.tmp $@
+endef
+
 $(BUILD)/top.config: $(BUILD)/placeholder.config $(BUILD)/firmware_b0.hex
-	cp $< $@.tmp
-	for b in 0 1 2 3; do \
-	  ecpbram -i $@.tmp -o $@.swap -f $(BUILD)/placeholder_b$$b.hex -t $(BUILD)/firmware_b$$b.hex && \
-	  mv $@.swap $@.tmp || exit 1; \
-	done
-	$(ROOT)/scripts/strip_ram_data.sh $< > $@.logic_before
-	$(ROOT)/scripts/strip_ram_data.sh $@.tmp > $@.logic_after
-	cmp -s $@.logic_before $@.logic_after || { echo "ERROR: ecpbram changed more than BRAM contents" >&2; exit 1; }
-	rm -f $@.logic_before $@.logic_after
-	mv $@.tmp $@
+	$(call swap_firmware,$(BUILD))
 
 $(BUILD)/top.bit: $(BUILD)/top.config
 	ecppack --compress $< $@

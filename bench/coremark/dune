@@ -1,0 +1,5 @@
+(executable
+ (name run)
+ (libraries mcu mcu_bench hardcaml base stdio)
+ (preprocess
+  (pps ppx_jane)))
