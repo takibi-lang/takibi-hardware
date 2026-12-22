@@ -3,6 +3,17 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-22: every many-core make step under takibi's vCPU lease (takibi#1991)
+
+- With TAKIBI_VCPU_LEASE_RUN set, cdc-sim, dvi-x2-sim and fmax-seeds hold
+  the lease as the formal smoke and matrix already did (takibi#1984,
+  #1985), and each runs as many jobs as it holds. Without it nothing
+  changes (B-0073).
+- The lease is min(12, nproc/2): takibi grants a worker at most half the
+  host, so the fixed 12 was refused on a host with fewer than 24 CPUs. The
+  smoke's solver pool shrinks with it; its 300 s budget does not grow, so a
+  small host may miss it.
+
 ## 2026-12-20: soc_i9 placer timing weight; OSS CAD Suite trial (takibi#1692)
 
 - soc_i9's PNR passes --placer-heap-timingweight 30 (default 10).

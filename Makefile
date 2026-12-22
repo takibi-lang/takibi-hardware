@@ -287,15 +287,17 @@ RV32_FORMAL_VERILOG := build/rv32_rvfi.v build/rv32_rvfi_planted.v build/rv32p_r
 # TAKIBI_VCPU_LEASE_RUN names its scripts/vcpu_lease_run.sh and the run holds
 # SMOKE_VCPUS of the host-wide vCPU budget, so QEMU lanes cannot take those
 # cores. The clock starts once the lease is granted. On a host with fewer
-# than 24 CPUs the lease degrades to LEASE_VCPUS (takibi #1991); the 12
-# solvers then share fewer cores and the budget may fail by name. Raising the budget is
-# the maintainer's decision, not a fix for a red smoke.
+# than 24 CPUs the lease degrades to LEASE_VCPUS and the pool to the slots
+# left beside the two controls (takibi #1991); the run is then slower and may
+# miss the budget, by name. Raising the budget is the maintainer's decision,
+# not a fix for a red smoke.
 SMOKE_BUDGET_SECS ?= 300
 SMOKE_VCPUS ?= $(LEASE_VCPUS)
 SMOKE_LEASE = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(SMOKE_VCPUS))
+SMOKE_POOL = $(if $(TAKIBI_VCPU_LEASE_RUN),SMOKE_JOBS=$(shell j=$$(( $(SMOKE_VCPUS) - 2 )); [ $$j -lt 1 ] && j=1; [ $$j -gt 10 ] && j=10; echo $$j))
 formal-rv32-smoke:
 	$(MAKE) --no-print-directory -C formal $(RV32_FORMAL_VERILOG)
-	$(SMOKE_LEASE) scripts/time_budget.sh $(SMOKE_BUDGET_SECS) formal-rv32-smoke $(MAKE) --no-print-directory -C formal -j3 rv32-rv32p-smoke rv32-negative rv32p-negative
+	$(SMOKE_LEASE) scripts/time_budget.sh $(SMOKE_BUDGET_SECS) formal-rv32-smoke $(MAKE) --no-print-directory -C formal -j3 $(SMOKE_POOL) rv32-rv32p-smoke rv32-negative rv32p-negative
 
 # JTAG from the fabric (#10): load designs/jtag_i9, then drscan ER1.
 jtag-test:

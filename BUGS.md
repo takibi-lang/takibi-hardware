@@ -149,7 +149,7 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 
 ## Entries
 
-### B-0074: a fixed 12-vCPU lease could never be granted below 24 CPUs; the sims took every core
+### B-0073: a fixed 12-vCPU lease could never be granted below 24 CPUs; the sims took every core
 
 - Date: 2026-12-22
 - Project: Makefile (takibi #1991, after #1984, #1985); make ci, fmax-seeds
@@ -166,12 +166,13 @@ at S3 and B-0044 at S1 once the primitive timing is modeled correctly.
 - Fix: LEASE_VCPUS = min(12, HOST_CPUS/2) is the default of every lease;
   under TAKIBI_VCPU_LEASE_RUN cdc-sim and dvi-x2-sim hold LEASE_VCPUS and
   run that many seeds at a time, fmax-seeds holds min(FMAX_JOBS,
-  LEASE_VCPUS) and runs that many jobs. Without the variable nothing changes.
-- Regression: scripts/selftest.sh checks the leased and plain command
-  lines of cdc-sim, dvi-x2-sim, fmax-seeds, and the 4-vCPU lease of
-  cdc-sim, fmax-seeds, formal-rv32-smoke and formal-rv32 at HOST_CPUS=8.
+  LEASE_VCPUS) and runs that many jobs; the smoke's solver pool is the
+  lease less its two controls. Without the variable nothing changes.
+- Regression: scripts/selftest.sh checks the lease and job count of
+  cdc-sim, dvi-x2-sim, fmax-seeds, formal-rv32-smoke and formal-rv32 at
+  HOST_CPUS=64, 8 and 1, and the plain command lines without the lease.
 
-### B-0073: make ci's riscv-formal smoke had a budget nobody enforced
+### B-0072: make ci's riscv-formal smoke had a budget nobody enforced
 
 - Date: 2026-12-21
 - Project: formal (takibi #1984, #1947); make ci formal-rv32-smoke

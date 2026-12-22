@@ -145,15 +145,27 @@ grep -q '^slow: over budget: killed after' "$tmp/tb.err" || fail "time_budget ov
 ./time_budget.sh 5 fast true | grep -q '^fast: 0 s of the 5 s budget' || fail "time_budget did not report a run in time"
 ./time_budget.sh 5 fast false > /dev/null && fail "time_budget hid the command's failure"
 
+# mk [VAR=VALUE...] -- ARG...: make at the root with only these settings, not
+# the overrides the caller gave its own make (they arrive in MAKEFLAGS).
+mk() {
+  local e=()
+  while [ "$1" != -- ]; do e+=("$1"); shift; done
+  shift
+  env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u TAKIBI_VCPU_LEASE_RUN -u HOST_CPUS \
+    -u SMOKE_VCPUS -u SMOKE_BUDGET_SECS -u FORMAL_VCPUS -u FMAX_JOBS \
+    -u CDC_SIM_JOBS -u CDC_SIM_SEEDS -u DVI_X2_SIM_SEEDS \
+    "${e[@]}" make -s --no-print-directory -C .. "$@"
+}
+
 # takibi #1985: under TAKIBI_VCPU_LEASE_RUN the full formal-rv32 matrix holds
 # FORMAL_VCPUS of takibi's vCPU lease and runs exactly that many solvers.
 # echo stands in for the lease runner and prints the command it was given.
-lease_line=$(TAKIBI_VCPU_LEASE_RUN=echo make -s -C .. formal-rv32 MAKE=: FORMAL_VCPUS=7)
+lease_line=$(mk TAKIBI_VCPU_LEASE_RUN=echo -- formal-rv32 MAKE=: FORMAL_VCPUS=7)
 case $lease_line in
   "7 env JOBS=7 : "*) ;;
   *) fail "formal-rv32 does not run under TAKIBI_VCPU_LEASE_RUN with JOBS fixed: $lease_line" ;;
 esac
-plain_line=$(env -u TAKIBI_VCPU_LEASE_RUN make -s -n -C .. formal-rv32 MAKE=:)
+plain_line=$(mk -- -n formal-rv32 MAKE=:)
 case $plain_line in
   ": "*) ;;
   *) fail "formal-rv32 without TAKIBI_VCPU_LEASE_RUN is not the plain matrix: $plain_line" ;;
@@ -163,36 +175,36 @@ esac
 # (cdc-sim, dvi-x2-sim) and fmax-seeds hold the vCPU lease with a fixed job
 # count, and every lease degrades to min(12, HOST_CPUS/2) so a host with fewer
 # than 24 CPUs is not refused (the worker cap is half the budget).
-sim_line=$(TAKIBI_VCPU_LEASE_RUN=echo make -s -n -C .. cdc-sim dvi-x2-sim HOST_CPUS=64)
-echo "$sim_line" | grep -q '^echo 12 sh ip/fb/sim/cdc_sim.sh build/cdc_sim [0-9]* 12$' ||
-  fail "cdc-sim does not hold the lease with fixed jobs: $sim_line"
-echo "$sim_line" | grep -q '^echo 12 sh ip/dvi/sim/x2_sim.sh build/dvi_x2_sim [0-9]* 12$' ||
-  fail "dvi-x2-sim does not hold the lease with fixed jobs: $sim_line"
+has() { # has LINES LINE WHAT: LINE is one of LINES
+  grep -qxF -- "$2" <<<"$1" || fail "$3: $1"
+}
+cdc="sh ip/fb/sim/cdc_sim.sh build/cdc_sim 256"
+x2="sh ip/dvi/sim/x2_sim.sh build/dvi_x2_sim 64"
 # fmax-seeds' recipe calls $(MAKE), which make -n still runs, so its xargs
 # command is read from the variable the recipe uses (--eval, nothing runs).
 grep -q '^	  $(FMAX_XARGS) -L 1 ' ../Makefile || fail "fmax-seeds does not run its seeds through FMAX_XARGS"
-fmax_xargs() { env "$@" make -s -C .. --eval 'selftest-fmax-xargs: ; @echo $(FMAX_XARGS)' selftest-fmax-xargs; }
-fmax_line=$(fmax_xargs TAKIBI_VCPU_LEASE_RUN=echo HOST_CPUS=64)
-[ "$fmax_line" = "echo 5 xargs -P 5" ] || fail "fmax-seeds does not hold the lease with fixed jobs: $fmax_line"
-small=$(TAKIBI_VCPU_LEASE_RUN=echo make -s -n -C .. cdc-sim HOST_CPUS=8)
-echo "$small" | grep -q '^echo 4 sh ip/fb/sim/cdc_sim.sh build/cdc_sim [0-9]* 4$' ||
-  fail "cdc-sim on an 8-CPU host does not lease 4 vCPUs: $small"
-small=$(fmax_xargs TAKIBI_VCPU_LEASE_RUN=echo HOST_CPUS=8 FMAX_JOBS=5)
-[ "$small" = "echo 4 xargs -P 4" ] || fail "fmax-seeds on an 8-CPU host does not lease 4 vCPUs: $small"
-small=$(TAKIBI_VCPU_LEASE_RUN=echo make -s -C .. formal-rv32-smoke MAKE=: HOST_CPUS=8)
-case $small in
-  "4 scripts/time_budget.sh "*) ;;
-  *) fail "formal-rv32-smoke on an 8-CPU host does not lease 4 vCPUs: $small" ;;
-esac
-small_formal=$(TAKIBI_VCPU_LEASE_RUN=echo make -s -C .. formal-rv32 MAKE=: HOST_CPUS=8)
-case $small_formal in
-  "4 env JOBS=4 : "*) ;;
-  *) fail "formal-rv32 on an 8-CPU host does not lease 4 vCPUs: $small_formal" ;;
-esac
-plain_sim=$(env -u TAKIBI_VCPU_LEASE_RUN make -s -n -C .. cdc-sim HOST_CPUS=64 CDC_SIM_JOBS=64)
-echo "$plain_sim" | grep -q '^sh ip/fb/sim/cdc_sim.sh build/cdc_sim [0-9]* 64$' ||
-  fail "cdc-sim without TAKIBI_VCPU_LEASE_RUN is not the plain run: $plain_sim"
-plain_sim=$(fmax_xargs -u TAKIBI_VCPU_LEASE_RUN HOST_CPUS=64)
-[ "$plain_sim" = "xargs -P 5" ] || fail "fmax-seeds without TAKIBI_VCPU_LEASE_RUN is not the plain run: $plain_sim"
+show='selftest-fmax-xargs: ; @echo "$(FMAX_XARGS)"'
+for row in 64:12:5:10 8:4:4:2 1:1:1:1; do # HOST_CPUS:lease:fmax jobs:smoke pool
+  IFS=: read -r h n f p <<<"$row"
+  l=$(mk TAKIBI_VCPU_LEASE_RUN=lease HOST_CPUS="$h" -- -n cdc-sim dvi-x2-sim)
+  has "$l" "lease $n $cdc $n" "cdc-sim on $h CPUs does not lease $n vCPUs for $n jobs"
+  has "$l" "lease $n $x2 $n" "dvi-x2-sim on $h CPUs does not lease $n vCPUs for $n jobs"
+  l=$(mk TAKIBI_VCPU_LEASE_RUN=lease HOST_CPUS="$h" -- --eval "$show" selftest-fmax-xargs)
+  has "$l" "lease $f xargs -P $f" "fmax-seeds on $h CPUs does not lease $f vCPUs for $f jobs"
+  l=$(mk TAKIBI_VCPU_LEASE_RUN=echo HOST_CPUS="$h" -- formal-rv32-smoke MAKE=:)
+  has "$l" "$n scripts/time_budget.sh 300 formal-rv32-smoke : --no-print-directory -C formal -j3 SMOKE_JOBS=$p rv32-rv32p-smoke rv32-negative rv32p-negative" \
+    "formal-rv32-smoke on $h CPUs does not lease $n vCPUs for a pool of $p"
+  l=$(mk TAKIBI_VCPU_LEASE_RUN=echo HOST_CPUS="$h" -- formal-rv32 MAKE=:)
+  case $l in
+    "$n env JOBS=$n : "*) ;;
+    *) fail "formal-rv32 on $h CPUs does not lease $n vCPUs for $n jobs: $l" ;;
+  esac
+done
+# Without the variable nothing is leased.
+l=$(mk HOST_CPUS=64 -- -n cdc-sim dvi-x2-sim)
+has "$l" "$cdc 64" "cdc-sim without TAKIBI_VCPU_LEASE_RUN is not the plain run"
+has "$l" "$x2 64" "dvi-x2-sim without TAKIBI_VCPU_LEASE_RUN is not the plain run"
+l=$(mk HOST_CPUS=64 -- --eval "$show" selftest-fmax-xargs)
+has "$l" "xargs -P 5" "fmax-seeds without TAKIBI_VCPU_LEASE_RUN is not the plain run"
 
 echo "OK: check self-tests"
