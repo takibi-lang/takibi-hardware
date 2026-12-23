@@ -275,7 +275,7 @@ formal:
 FORMAL_VCPUS ?= $(LEASE_VCPUS)
 FORMAL_LEASE = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(FORMAL_VCPUS) env JOBS=$(FORMAL_VCPUS))
 formal-rv32:
-	$(FORMAL_LEASE) $(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative rv32-hang-negative rv32p-hang-negative rv32z rv32z-csr-negative rv32p-csr-negative rv32z-intr-negative rv32p-intr-negative
+	$(FORMAL_LEASE) $(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative rv32-hang-negative rv32p-hang-negative rv32z rv32z-csr-negative rv32p-csr-negative rv32z-intr-negative rv32p-intr-negative rv32p-cut-negative
 
 # The riscv-formal smoke subset in make ci (takibi #1947): both cores'
 # instruction checks plus pc_bwd, causal, unique, liveness, hang (#1916),

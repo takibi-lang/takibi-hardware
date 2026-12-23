@@ -3,6 +3,40 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-23: liveness_ch0 of the smoke with four registers cut free (#79)
+
+- The pipeline's liveness_ch0 took up to 290 s of the smoke's 300 s budget in
+  a publish. Main figure here: instructions executed by the solver, which
+  repeat to 0.1 %; CPU time for the same problem varied up to 2.7 times with
+  the host's load. Solver seeds change nothing on this problem, so the spread
+  was measured by handing the solver the same circuit in shuffled order
+  (yosys `rename -scramble-name`). 10^9 instructions, default order and four
+  shuffles:
+
+  | liveness_ch0 | default | shuffles | worst |
+  |---|---|---|---|
+  | 8eb6a72, before the writable counters | 266 | 248, 523, 266, 626 | 626 (312 s) |
+  | 2a25f20, whole core | 475 | 264, 744, 413, 987 | 987 (493 s) |
+  | mcycle, minstret free | 255 | 236, 400, 297, 278 | 400 |
+  | and the register file's read data | 126 | 168, 166, 168, 142 | 168 |
+  | and the EX operands instead | 124 | 134, 133, 155, 136 | 155 (76 s) |
+
+- So the writable counters made the check harder in every order (1.06 to 1.8
+  times), but the order alone moves it further: either core can miss 300 s on
+  an unlucky one.
+- The smoke now runs it with mcycle, minstret, ex_a and ex_b free
+  (formal/rv32p/liveness_ch0.cut.ys, which says why a pass still holds for
+  the real core). The full matrix keeps the whole core; it has no time limit
+  of its own, there or in takibi's hardware_publish.sh, so an unlucky order
+  costs time there and cannot fail a publish.
+- `rv32p-cut-negative` (in formal-rv32): with the cut the planted hang and the
+  planted interrupt bug still fail, and a renamed or no longer registered
+  mcycle or ex_a stops the check.
+- The smoke took 191 s of its 300 s (load 14.6 at the end) with liveness_ch0
+  at 51 s. No single check bounds it now: 1890 solver seconds share ten slots,
+  most of them the instruction checks of both cores.
+- Formal files only; the generated Verilog is unchanged.
+
 ## 2026-12-22: CoreMark on mcu_i9, the 40 MHz baseline (#75 step 1)
 
 - CoreMark beside Dhrystone: bench/coremark fetches eembc/coremark at

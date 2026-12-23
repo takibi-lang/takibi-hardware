@@ -1,0 +1,27 @@
+# liveness_ch0 for the smoke, with four registers of the core free (#79):
+# mcycle, minstret and the EX operands ex_a and ex_b. rv32/run.sh puts this
+# after prep when RVFI_CUTS is set; the full matrix runs the check without it.
+#
+# cutpoint takes the driver off a register's output and lets the solver
+# choose a new value every cycle. The counters are 128 bits that software can
+# write; the operands are what the solver otherwise has to compute through
+# the register file, the bypasses and the ALU for 100 cycles. The checker
+# reads only rvfi_valid, rvfi_order and rvfi_halt: which instruction retires
+# when, never a computed value.
+#
+# Why this cannot hide a real failure: a run of the real core is also a run
+# of the cut one, the run in which the solver chooses exactly the values the
+# registers would have held. All other logic, the wrapper's assumptions and
+# the assertion are unchanged. So if the real core could go 90 cycles without
+# a retire, the cut core could too, and the check would fail. The price is on
+# the other side: a failure may come from values the real core never has.
+# Confirm one without RVFI_CUTS before believing it.
+#
+# Each name must be a register, or the check stops here: after a rename it
+# must not run with nothing cut.
+select -assert-count 1 w:wrapper.uut.mcycle %ci1:+$dff[Q] t:$dff %i
+select -assert-count 1 w:wrapper.uut.minstret %ci1:+$dff[Q] t:$dff %i
+select -assert-count 1 w:wrapper.uut.ex_a %ci1:+$dff[Q] t:$dff %i
+select -assert-count 1 w:wrapper.uut.ex_b %ci1:+$dff[Q] t:$dff %i
+cutpoint w:wrapper.uut.mcycle w:wrapper.uut.minstret w:wrapper.uut.ex_a w:wrapper.uut.ex_b
+opt_clean

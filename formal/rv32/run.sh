@@ -15,6 +15,11 @@
 # so sby exits 0 on a failed proof too: the verdict is its DONE line.
 # RVFI_CORE_DIR names the directory of checks.cfg and wrapper.sv
 # (default formal/rv32; formal/rv32p for the pipeline, takibi #1915).
+# A file <check>.cut.ys there (say liveness_ch0.cut.ys) holds Yosys commands
+# for that check alone: cut points that free state the check does not need,
+# each asserting that what it cuts exists (#79). With RVFI_CUTS set they run
+# right after prep; without it (the full matrix) every check sees the whole
+# core.
 # Logs: DIR/cores/takibi_rv32/checks/<check>.log. With RVFI_POOL set it
 # only prepares DIR and lists the checks (rv32/pool.sh).
 set -euo pipefail
@@ -26,12 +31,19 @@ rf=$("$here/../../scripts/fetch_riscv_formal.sh")
 rm -rf "$dir"
 mkdir -p "$dir/cores/takibi_rv32"
 (cd "$rf" && git archive HEAD checks insns) | tar -x -C "$dir"
-cfg=${RVFI_CORE_DIR:-$here}
+cfg=$(realpath "${RVFI_CORE_DIR:-$here}")
 cp "$cfg/checks.cfg" "$cfg/wrapper.sv" "$dir/cores/takibi_rv32/"
 cp "$verilog" "$dir/cores/takibi_rv32/rv32_rvfi.v"
 cd "$dir/cores/takibi_rv32"
 python3 -I ../../checks/genchecks.py > genchecks.log
 cd checks
+for cut in ${RVFI_CUTS:+"$cfg"/*.cut.ys}; do
+  [ -e "$cut" ] || continue
+  sby=$(basename "$cut" .cut.ys).sby
+  [ -f "$sby" ] || { echo "run.sh: $cut names no check" >&2; exit 2; }
+  [ "$(grep -c '^prep ' "$sby")" -eq 1 ] || { echo "run.sh: $sby has not one prep line" >&2; exit 2; }
+  sed -i "/^prep /r $cut" "$sby"
+done
 checks=()
 [ $# -gt 0 ] || set -- '*'
 for p in "$@"; do

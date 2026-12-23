@@ -166,6 +166,35 @@ rv32p-negative: build/rv32p_rvfi_planted.v
 	  then echo "OK: reg fails on the planted bypass bug"; \
 	  else cat build/rv32p_planted/cores/takibi_rv32/checks/reg_ch0.log; exit 1; fi
 
+# The smoke runs the pipeline's liveness_ch0 with four registers cut free
+# (#79, rv32p/liveness_ch0.cut.ys; RVFI_CUTS). Its controls: the planted hang
+# and the planted interrupt bug must fail it with the cut too, and with
+# mcycle or ex_a renamed, or still there but no longer a register, the check
+# must stop in Yosys and not pass with nothing cut (no solver runs then).
+CUT_REGS := mcycle ex_a
+build/rv32p_rvfi_renamed_%.v: build/rv32p_rvfi.v
+	sed 's/\b$*\b/$*_r/g' $< > $@
+	@! cmp -s $< $@
+
+build/rv32p_rvfi_alias_%.v: build/rv32p_rvfi.v
+	sed 's/^\( *\)reg \(\[[0-9]*:0\]\) $*;/\1reg \2 $*_r; wire \2 $* = $*_r;/; s/^\( *\)$* <= /\1$*_r <= /' $< > $@
+	@grep -q 'wire .* $* = $*_r;' $@ && ! grep -qw '$* <=' $@
+
+rv32p-cut-negative: $(foreach r,$(CUT_REGS),build/rv32p_rvfi_renamed_$(r).v build/rv32p_rvfi_alias_$(r).v) build/rv32p_rvfi_hang.v build/rv32p_rvfi_intr.v
+	@for r in $(CUT_REGS); do for v in renamed alias; do \
+	  if RVFI_CUTS=1 RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi_$${v}_$$r.v build/rv32p_cut_$${v}_$$r liveness_ch0; \
+	  then echo "FAIL: the cut liveness_ch0 passed with $$r $$v" >&2; exit 1; fi; \
+	  log=build/rv32p_cut_$${v}_$$r/cores/takibi_rv32/checks/liveness_ch0.log; \
+	  grep -q "selection contains 0 elements instead of the asserted 1: w:wrapper.uut.$$r" $$log \
+	  || { cat $$log; exit 1; }; \
+	  echo "OK: the liveness cut refuses $$r $$v"; done; done
+	@for v in hang intr; do \
+	  if RVFI_CUTS=1 RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi_$$v.v build/rv32p_cut_$$v liveness_ch0; \
+	  then echo "FAIL: the planted $$v bug passed the cut liveness_ch0" >&2; exit 1; fi; \
+	  log=build/rv32p_cut_$$v/cores/takibi_rv32/checks/liveness_ch0.log; \
+	  grep -q 'Assert failed' $$log || { cat $$log; exit 1; }; \
+	  echo "OK: the cut liveness_ch0 fails on the planted $$v bug"; done
+
 # The smoke subset (takibi #1947, in make ci through formal-rv32-smoke):
 # the cheap pc_bwd, causal, unique, liveness and hang and the instruction checks, without
 # reg and pc_fwd (minutes each on the pipeline). On the multi-cycle core
@@ -196,7 +225,7 @@ RV32P_SMOKE_CHECKS := $(SMOKE_CHECKS) 'insn_*' 'csr*' cover
 
 rv32-rv32p-smoke: build/rv32_rvfi.v build/rv32p_rvfi.v
 	rm -f build/smoke.pool
-	RVFI_POOL=$(CURDIR)/build/smoke.pool RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(RV32P_SMOKE_CHECKS)
+	RVFI_POOL=$(CURDIR)/build/smoke.pool RVFI_CUTS=1 RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(RV32P_SMOKE_CHECKS)
 	RVFI_POOL=$(CURDIR)/build/smoke.pool rv32/run.sh build/rv32_rvfi.v build/rv32_smoke $(SMOKE_CHECKS) $(RV32_SMOKE_INSNS)
 	rv32/pool.sh $(SMOKE_JOBS) build/smoke.pool
 
@@ -204,7 +233,7 @@ rv32-smoke: build/rv32_rvfi.v
 	JOBS=$(SMOKE_JOBS_RV32) rv32/run.sh build/rv32_rvfi.v build/rv32_smoke $(SMOKE_CHECKS) $(RV32_SMOKE_INSNS)
 
 rv32p-smoke: build/rv32p_rvfi.v
-	JOBS=$(SMOKE_JOBS_RV32P) RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(RV32P_SMOKE_CHECKS)
+	JOBS=$(SMOKE_JOBS_RV32P) RVFI_CUTS=1 RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(RV32P_SMOKE_CHECKS)
 
 rv32z-smoke: build/rv32z_rvfi.v
 	JOBS=$(SMOKE_JOBS_RV32Z) RVFI_CORE_DIR=$(CURDIR)/rv32z rv32/run.sh build/rv32z_rvfi.v build/rv32z_smoke
@@ -222,7 +251,7 @@ rv32-negative: build/rv32_rvfi_planted.v
 clean:
 	rm -rf build arbiter_*/
 
-.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32-smoke rv32p-smoke rv32-rv32p-smoke rv32-hang-negative rv32p-hang-negative rv32z rv32z-smoke rv32z-csr-negative rv32p-csr-negative rv32z-intr-negative rv32p-intr-negative
+.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32p-cut-negative rv32-smoke rv32p-smoke rv32-rv32p-smoke rv32-hang-negative rv32p-hang-negative rv32z rv32z-smoke rv32z-csr-negative rv32p-csr-negative rv32z-intr-negative rv32p-intr-negative
 
 # Small RTL-to-generic-Yosys-netlist equivalence and Verilator SVA pilots.
 .PHONY: eqy-uart sva-uart
