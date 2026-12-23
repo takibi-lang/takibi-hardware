@@ -154,10 +154,13 @@ rv32-hang-negative: build/rv32_rvfi_hang.v
 rv32p-hang-negative: build/rv32p_rvfi_hang.v
 	$(call hang_negative,rv32p)
 
+# Where rv32 and rv32p work; smoke-matrix lists them in a directory of its own.
+MATRIX_DIR ?= build
+
 # The pipelined core (takibi #1915): the same runner with formal/rv32p's
 # checks.cfg and wrapper; the planted control drops EX's rs2 forwarding.
 rv32p: build/rv32p_rvfi.v
-	RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p
+	RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v $(MATRIX_DIR)/rv32p
 
 rv32p-negative: build/rv32p_rvfi_planted.v
 	@if RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi_planted.v build/rv32p_planted reg_ch0; \
@@ -197,19 +200,21 @@ rv32p-cut-negative: $(foreach r,$(CUT_REGS),build/rv32p_rvfi_renamed_$(r).v buil
 
 # The smoke subset (takibi #1947, in make ci through formal-rv32-smoke):
 # the cheap pc_bwd, causal, unique, liveness and hang and the instruction checks, without
-# reg and pc_fwd (minutes each on the pipeline). On the multi-cycle core
-# it leaves out the 8 load/store checks too (75-115 s each, about a third
-# of the subset's solver time); the pipelined core keeps them. The full
-# matrix gates takibi's hardware_publish.sh (takibi #1919).
+# reg and pc_fwd (minutes each on the pipeline). Of instructions that share
+# their logic it keeps one or two (#79): on the pipeline div of the four
+# divisions, mul of the four multiplications, and lb and lw of the loads; on
+# the multi-cycle core addi of the immediate forms (the register forms all
+# stay), beq and blt of the branches, and no load or store (75-115 s each).
+# A bug in one of the others alone is found by the full matrix, which gates
+# takibi's hardware_publish.sh (takibi #1919); smoke-matrix requires that the
+# matrix runs every check left out here.
 SMOKE_CHECKS := pc_bwd_ch0 causal_ch0 unique_ch0 liveness_ch0 hang
 # rv32p's checks.cfg also has the CSR checks (takibi #1917) and the
 # interrupt cover (takibi #1983, seconds); rv32 has neither
-RV32_SMOKE_INSNS := insn_add_ch0 insn_addi_ch0 insn_and_ch0 insn_andi_ch0 \
-  insn_auipc_ch0 insn_beq_ch0 insn_bge_ch0 insn_bgeu_ch0 insn_blt_ch0 \
-  insn_bltu_ch0 insn_bne_ch0 insn_jal_ch0 insn_jalr_ch0 insn_lui_ch0 \
-  insn_or_ch0 insn_ori_ch0 insn_sll_ch0 insn_slli_ch0 insn_slt_ch0 \
-  insn_slti_ch0 insn_sltiu_ch0 insn_sltu_ch0 insn_sra_ch0 insn_srai_ch0 \
-  insn_srl_ch0 insn_srli_ch0 insn_sub_ch0 insn_xor_ch0 insn_xori_ch0
+RV32_SMOKE_INSNS := insn_add_ch0 insn_addi_ch0 insn_and_ch0 insn_auipc_ch0 \
+  insn_beq_ch0 insn_blt_ch0 insn_jal_ch0 insn_jalr_ch0 insn_lui_ch0 \
+  insn_or_ch0 insn_sll_ch0 insn_slt_ch0 insn_sltu_ch0 insn_sra_ch0 \
+  insn_srl_ch0 insn_sub_ch0 insn_xor_ch0
 
 # Run as make -j3 rv32-rv32p-smoke rv32-negative rv32p-negative
 # (formal-rv32-smoke): both cores' subsets share one pool of SMOKE_JOBS
@@ -221,13 +226,31 @@ SMOKE_JOBS ?= 10
 SMOKE_JOBS_RV32 ?= 6
 SMOKE_JOBS_RV32P ?= 5
 SMOKE_JOBS_RV32Z ?= 2
-RV32P_SMOKE_CHECKS := $(SMOKE_CHECKS) 'insn_*' 'csr*' cover
+RV32P_SMOKE_CHECKS := $(SMOKE_CHECKS) 'insn_*' 'csr*' cover \
+  -insn_divu_ch0 -insn_rem_ch0 -insn_remu_ch0 \
+  -insn_mulh_ch0 -insn_mulhsu_ch0 -insn_mulhu_ch0 \
+  -insn_lbu_ch0 -insn_lh_ch0 -insn_lhu_ch0
 
-rv32-rv32p-smoke: build/rv32_rvfi.v build/rv32p_rvfi.v
+smoke-pool: build/rv32_rvfi.v build/rv32p_rvfi.v
 	rm -f build/smoke.pool
 	RVFI_POOL=$(CURDIR)/build/smoke.pool RVFI_CUTS=1 RVFI_CORE_DIR=$(CURDIR)/rv32p rv32/run.sh build/rv32p_rvfi.v build/rv32p_smoke $(RV32P_SMOKE_CHECKS)
 	RVFI_POOL=$(CURDIR)/build/smoke.pool rv32/run.sh build/rv32_rvfi.v build/rv32_smoke $(SMOKE_CHECKS) $(RV32_SMOKE_INSNS)
+
+rv32-rv32p-smoke: smoke-pool
 	rv32/pool.sh $(SMOKE_JOBS) build/smoke.pool
+
+# The full matrix runs every check the smoke leaves out (rv32/matrix_check.sh;
+# no solver, a few seconds, before the smoke in formal-rv32-smoke). Its
+# control takes one of them out of the matrix's rv32p recipe.
+smoke-matrix: build/rv32_rvfi.v build/rv32p_rvfi.v
+	rv32/matrix_check.sh
+	@sed 's|^\(.*rv32/run.sh build/rv32p_rvfi.v $$(MATRIX_DIR)/rv32p\)$$|\1 -insn_rem_ch0|' Makefile > build/matrix_planted.mk; \
+	  if cmp -s Makefile build/matrix_planted.mk; then echo "FAIL: the matrix control planted nothing" >&2; exit 1; fi
+	@if rv32/matrix_check.sh build/matrix_planted.mk > build/matrix_planted.log 2>&1; \
+	  then echo "FAIL: the matrix check passed without insn_rem_ch0 of rv32p" >&2; exit 1; \
+	  elif grep -qx 'FAIL: formal-rv32 does not run these checks of rv32p: insn_rem_ch0' build/matrix_planted.log; \
+	  then echo "OK: the matrix check fails when the matrix drops insn_rem_ch0 of rv32p"; \
+	  else cat build/matrix_planted.log; exit 1; fi
 
 rv32-smoke: build/rv32_rvfi.v
 	JOBS=$(SMOKE_JOBS_RV32) rv32/run.sh build/rv32_rvfi.v build/rv32_smoke $(SMOKE_CHECKS) $(RV32_SMOKE_INSNS)
@@ -239,7 +262,7 @@ rv32z-smoke: build/rv32z_rvfi.v
 	JOBS=$(SMOKE_JOBS_RV32Z) RVFI_CORE_DIR=$(CURDIR)/rv32z rv32/run.sh build/rv32z_rvfi.v build/rv32z_smoke
 
 rv32: build/rv32_rvfi.v
-	rv32/run.sh build/rv32_rvfi.v build/rv32
+	rv32/run.sh build/rv32_rvfi.v $(MATRIX_DIR)/rv32
 
 rv32-negative: build/rv32_rvfi_planted.v
 	@if rv32/run.sh build/rv32_rvfi_planted.v build/rv32_planted insn_sub_ch0; \
@@ -251,7 +274,7 @@ rv32-negative: build/rv32_rvfi_planted.v
 clean:
 	rm -rf build arbiter_*/
 
-.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32p-cut-negative rv32-smoke rv32p-smoke rv32-rv32p-smoke rv32-hang-negative rv32p-hang-negative rv32z rv32z-smoke rv32z-csr-negative rv32p-csr-negative rv32z-intr-negative rv32p-intr-negative
+.PHONY: all arbiter negative clean rv32 rv32-negative rv32p rv32p-negative rv32p-cut-negative rv32-smoke rv32p-smoke rv32-rv32p-smoke smoke-pool smoke-matrix rv32-hang-negative rv32p-hang-negative rv32z rv32z-smoke rv32z-csr-negative rv32p-csr-negative rv32z-intr-negative rv32p-intr-negative
 
 # Small RTL-to-generic-Yosys-netlist equivalence and Verilator SVA pilots.
 .PHONY: eqy-uart sva-uart

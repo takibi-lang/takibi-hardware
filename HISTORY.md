@@ -3,6 +3,25 @@
 A dated log of the project, newest entry first. Each entry records what was
 done, what was learned, and the numbers measured that day.
 
+## 2026-12-23: 21 instruction checks fewer in the smoke (#79)
+
+- With the 50 MHz pipeline (takibi#2001) the smoke took 249 s of its 300 s at
+  load 12, and a publish at load 35 was killed at 301 s with 68 of 97 checks
+  passed and none failed. Its instruction checks cost more on that core:
+  insn_lui 22 -> 52 and insn_div 107 -> 156 (10^9 solver instructions).
+- The smoke now keeps one or two checks of each kind and leaves 21 more to
+  the full matrix: on the pipeline divu, rem, remu, mulh, mulhsu, mulhu, lbu,
+  lh, lhu; on the multi-cycle core slti, sltiu, ori, andi, xori, slli, srli,
+  srai, bne, bge, bltu, bgeu. The budget stays 300 s (maintainer's decision).
+- What is lost: a bug in one of those instructions alone no longer fails make
+  ci. The full matrix finds it, before every core publish.
+- `smoke-matrix`, before the smoke and without a solver, requires that
+  formal-rv32 runs every check the smoke leaves out; its control takes
+  insn_rem out of the matrix and must fail.
+- Measured: 156 s at load 12, 76 checks, 1434 solver seconds in the pool
+  (2390 in the 249 s run).
+- Formal files only; the generated Verilog is unchanged.
+
 ## 2026-12-23: liveness_ch0 of the smoke with four registers cut free (#79)
 
 - The pipeline's liveness_ch0 took up to 290 s of the smoke's 300 s budget in

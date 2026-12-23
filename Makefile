@@ -277,11 +277,13 @@ FORMAL_LEASE = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(FORMAL_V
 formal-rv32:
 	$(FORMAL_LEASE) $(MAKE) --no-print-directory -C formal rv32 rv32-negative rv32p rv32p-negative rv32-hang-negative rv32p-hang-negative rv32z rv32z-csr-negative rv32p-csr-negative rv32z-intr-negative rv32p-intr-negative rv32p-cut-negative
 
-# The riscv-formal smoke subset in make ci (takibi #1947): both cores'
-# instruction checks plus pc_bwd, causal, unique, liveness, hang (#1916),
+# The riscv-formal smoke subset in make ci (takibi #1947): of both cores'
+# instruction checks one or two per kind (#79; formal/Makefile lists them,
+# and its smoke-matrix, run first and without a solver, requires that
+# formal-rv32 runs every check left out) plus pc_bwd, causal, unique, liveness, hang (#1916),
 # the pipeline's machine CSR checks (#1917; rv32z's run in formal-rv32) and the two planted-bug
-# controls, concurrently (one pool of 10 solver slots + 2 controls; 160-353 s
-# on the 24-CPU host depending on its load, takibi #1984). The full formal-rv32 matrix gates takibi's
+# controls, concurrently (one pool of 10 solver slots + 2 controls; 156 s
+# on the 24-CPU host at load 12, #79). The full formal-rv32 matrix gates takibi's
 # hardware_publish.sh (takibi #1919). The Verilog is generated first,
 # serially: two dune builds in one tree abort on its lock.
 RV32_FORMAL_VERILOG := build/rv32_rvfi.v build/rv32_rvfi_planted.v build/rv32p_rvfi.v build/rv32p_rvfi_planted.v
@@ -303,6 +305,7 @@ SMOKE_LEASE = $(if $(TAKIBI_VCPU_LEASE_RUN),$(TAKIBI_VCPU_LEASE_RUN) $(SMOKE_VCP
 SMOKE_POOL = $(if $(TAKIBI_VCPU_LEASE_RUN),SMOKE_JOBS=$(shell j=$$(( $(SMOKE_VCPUS) - 2 )); [ $$j -lt 1 ] && j=1; [ $$j -gt 10 ] && j=10; echo $$j))
 formal-rv32-smoke:
 	$(MAKE) --no-print-directory -C formal $(RV32_FORMAL_VERILOG)
+	$(MAKE) --no-print-directory -C formal smoke-matrix
 	$(SMOKE_LEASE) scripts/time_budget.sh $(SMOKE_BUDGET_SECS) formal-rv32-smoke $(MAKE) --no-print-directory -C formal -j3 $(SMOKE_POOL) rv32-rv32p-smoke rv32-negative rv32p-negative
 
 # JTAG from the fabric (#10): load designs/jtag_i9, then drscan ER1.
